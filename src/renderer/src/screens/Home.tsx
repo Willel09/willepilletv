@@ -61,7 +61,11 @@ export default function Home() {
   type Title = Movie | Show
   const [rows, setRows] = useState<{ featured: Title[]; forYou: Title[]; newMovies: Title[]; newSeries: Title[]; topRated: Title[]; last?: Title; similar: Title[]; signals: Title[]; fresh: Show[] } | null>(null)
   const hero = useRef<{ idx: unknown; items: Title[] } | null>(null)
+  // Home stays mounted under the player. The history changes with every channel zap and every 15 s of a film, and each
+  // change re-scans the whole library: on a TV that froze the picture. Scanned again when the player closes.
+  const covered = useApp((s) => !!s.player && !s.playerMini)
   useEffect(() => {
+    if (covered) return
     let live = true
     void (async () => {
       // look up only the (at most 300) titles in the history, not a table of the whole library
@@ -114,7 +118,7 @@ export default function Home() {
       setRows({ featured: hero.current.items, forYou, newMovies, newSeries, topRated, last, similar, signals: [...watched, ...saved].slice(0, 6), fresh: fresh.slice(0, 30) })
     })()
     return () => void (live = false)
-  }, [idx, history, watchlist, favorites])
+  }, [idx, history, watchlist, favorites, covered])
   const featured = rows?.featured ?? []
   // needs a TMDB key (Settings); until then "For You" below picks by category
   const recommended = useRecommended(rows?.signals ?? [])

@@ -327,7 +327,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
   // "Your Stats": time actually spent playing (not paused, not casting), in 10 s steps
   const title = !live && (req.kind === 'episode' ? req.show : req.kind === 'movie' ? { id: req.id, name: req.title } : undefined)
   useEffect(() => {
-    if (!playing || castTo) return
+    if (!playing || castTo || api.device === 'tv') return // TVs keep no stats: a storage write every 10 s is not worth it there
     const id = setInterval(() => addWatch(profile, 10, title ? { id: title.id, name: cleanName(title.name) } : undefined), 10_000)
     return () => clearInterval(id)
   }, [playing, castTo, profile, title && title.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -525,7 +525,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
   const ctl = useRef({ seek, zap })
   ctl.current = { seek, zap }
   useEffect(() => {
-    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : undefined
+    const ms = typeof navigator !== 'undefined' && api.device !== 'tv' ? navigator.mediaSession : undefined // TVs have their own remote handling
     if (!ms || mini) return
     const art = req.poster ?? req.channel?.logo
     ms.metadata = new MediaMetadata({ title: cleanName(req.title), artist: req.subtitle ?? (live ? 'Live' : ''), artwork: art ? [{ src: artUrl(art, 342) ?? "" }] : [] })

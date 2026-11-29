@@ -6,13 +6,15 @@ import dgram from 'dgram'
 import http from 'http'
 import type { AddressInfo } from 'net'
 import { networkInterfaces } from 'os'
-import { Readable } from 'stream'
 import tls from 'tls'
 import type { CastDevice, CastMedia } from '../shared/types'
 import { encodeCast, frameReader, GOOGLECAST, mdnsQuery, parseMdns, type CastMsg } from './castproto'
+import { createRelayHandler, type RelayItem } from './relay'
 
 const devices = new Map<string, CastDevice & { control?: string; port?: number }>()
 let session: { stop: () => Promise<void> } | null = null
+/** Called when a cast ends by itself (the TV went away, or kept failing), with a sentence for the user */
+type OnEnd = (why: string) => void
 
 /* ---------- discovery ---------- */
 
@@ -87,12 +89,17 @@ const mimeOf = (url: string) => MIME[url.split('?')[0].split('.').pop()?.toLower
 const NS = { conn: 'urn:x-cast:com.google.cast.tp.connection', beat: 'urn:x-cast:com.google.cast.tp.heartbeat', recv: 'urn:x-cast:com.google.cast.receiver', media: 'urn:x-cast:com.google.cast.media' }
 const DEFAULT_RECEIVER = 'CC1AD845'
 
-function castChromecast(host: string, port: number, m: CastMedia): Promise<{ stop: () => Promise<void> }> {
+function castChromecast(host: string, port: number, m: CastMedia, onEnd: OnEnd): Promise<{ stop: () => Promise<void> }> {
   const url = m.hlsUrl ?? m.url // the Default Media Receiver can't play raw MPEG-TS, HLS works
   return new Promise((resolve, reject) => {
     const sock = tls.connect({ host, port, rejectUnauthorized: false }) // Cast devices use self-signed certs
     const send = (dest: string, ns: string, data: object) => sock.write(encodeCast({ source: 'sender-0', destination: dest, namespace: ns, data: JSON.stringify(data) }))
-    let transport = '', sessionId = '', done = false
+    let transport = '', sessionId = '', done = false, stopped = false, reloads = 0, lastData = Date.now()
+    const load = () =>
+      send(transport, NS.media, {
+        type: 'LOAD', requestId: 2, autoplay: true, currentTime: m.live ? undefined : m.startAt ?? 0,
+        media: { contentId: url, contentType: mimeOf(url), streamType: m.live ? 'LIVE' : 'BUFFERED', metadata: { metadataType: 0, title: m.title, images: m.poster ? [{ url: m.poster }] : [] } }
+      })
     const fail = (msg: string) => {
       if (done) return
       done = true
@@ -101,16 +108,25 @@ function castChromecast(host: string, port: number, m: CastMedia): Promise<{ sto
       reject(new Error(msg))
     }
     const timer = setTimeout(() => fail("The TV didn't respond. Check that it's on and on the same network."), 15000)
-    const beat = setInterval(() => send('receiver-0', NS.beat, { type: 'PING' }), 5000)
+    // the TV answers our pings; silence for 30 s means it is gone (switched off, Wi-Fi lost), and the cast says so
+    const beat = setInterval(() => {
+      send('receiver-0', NS.beat, { type: 'PING' })
+      if (done && !stopped && Date.now() - lastData > 30_000) sock.destroy()
+    }, 5000)
     const stop = async () => {
+      stopped = true
       clearInterval(beat)
       if (sessionId) send('receiver-0', NS.recv, { type: 'STOP', sessionId, requestId: 9 })
       await new Promise((r) => setTimeout(r, 300))
       sock.destroy()
     }
     sock.on('error', (e) => fail(`Couldn't connect to the TV (${e.message}).`))
-    sock.on('close', () => clearInterval(beat))
+    sock.on('close', () => {
+      clearInterval(beat)
+      if (done && !stopped) onEnd('The TV disconnected, so casting stopped.')
+    })
     sock.on('data', frameReader((msg: CastMsg) => {
+      lastData = Date.now()
       let d: { type?: string; status?: { applications?: { appId: string; transportId: string; sessionId: string }[] }; reason?: string }
       try { d = JSON.parse(msg.data) } catch { return }
       if (d.type === 'PING') return send(msg.source, NS.beat, { type: 'PONG' })
@@ -120,14 +136,19 @@ function castChromecast(host: string, port: number, m: CastMedia): Promise<{ sto
         transport = app.transportId
         sessionId = app.sessionId
         send(transport, NS.conn, { type: 'CONNECT' })
-        send(transport, NS.media, {
-          type: 'LOAD', requestId: 2, autoplay: true, currentTime: m.live ? undefined : m.startAt ?? 0,
-          media: { contentId: url, contentType: mimeOf(url), streamType: m.live ? 'LIVE' : 'BUFFERED', metadata: { metadataType: 0, title: m.title, images: m.poster ? [{ url: m.poster }] : [] } }
-        })
+        load()
       } else if (d.type === 'MEDIA_STATUS' && transport && !done) {
         done = true
         clearTimeout(timer)
         resolve({ stop })
+      } else if (d.type === 'MEDIA_STATUS' && done && !stopped) {
+        // a live stream the TV gave up on (the provider hiccuped): load it again, a few times
+        const st = (d as { status?: { playerState?: string; idleReason?: string }[] }).status?.[0]
+        if (st?.playerState === 'PLAYING') reloads = 0
+        else if (st?.playerState === 'IDLE' && (st.idleReason === 'ERROR' || st.idleReason === 'FINISHED') && m.live) {
+          if (reloads++ < 3) setTimeout(() => !stopped && load(), 1500)
+          else onEnd('The stream kept stopping on the TV, so casting ended. The channel may be offline.')
+        }
       } else if (d.type === 'LOAD_FAILED' || d.type === 'LOAD_CANCELLED' || d.type === 'INVALID_REQUEST') {
         clearTimeout(timer)
         fail("The TV couldn't play this stream. Chromecast plays MP4 and HLS; some providers also block other devices.")
@@ -151,30 +172,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
    The relay only serves the stream being cast, under an unguessable token. */
 
 let relay: { server: http.Server; port: number } | null = null
-const relayed = new Map<string, { url: string; mime: string; ua: string }>()
-
-function serveRelay(req: http.IncomingMessage, res: http.ServerResponse) {
-  const item = relayed.get(req.url?.split('/')[1] ?? '')
-  if (!item || (req.method !== 'GET' && req.method !== 'HEAD')) return void res.writeHead(404).end()
-  const ctl = new AbortController()
-  res.on('close', () => ctl.abort())
-  fetch(item.url, { headers: { 'User-Agent': item.ua, ...(req.headers.range ? { Range: req.headers.range } : {}) }, signal: ctl.signal })
-    .then((up) => {
-      if (!up.ok || !up.body) return void res.writeHead(502).end()
-      const seekable = up.headers.get('accept-ranges') === 'bytes' || up.status === 206
-      const headers: Record<string, string> = {
-        'Content-Type': item.mime,
-        'transferMode.dlna.org': 'Streaming',
-        'contentFeatures.dlna.org': `DLNA.ORG_OP=${seekable ? '01' : '00'};DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000`
-      }
-      for (const h of ['content-length', 'content-range']) if (up.headers.get(h)) headers[h] = up.headers.get(h)!
-      if (seekable) headers['Accept-Ranges'] = 'bytes'
-      res.writeHead(up.status, headers)
-      if (req.method === 'HEAD') return void (up.body.cancel().catch(() => {}), res.end())
-      Readable.fromWeb(up.body as never).on('error', () => res.destroy()).pipe(res)
-    })
-    .catch(() => (res.headersSent ? res.destroy() : res.writeHead(502).end()))
-}
+const relayed = new Map<string, RelayItem>()
 
 /** The PC's address on the TV's network */
 function lanIpFor(host: string) {
@@ -183,22 +181,22 @@ function lanIpFor(host: string) {
   return ips.find((ip) => ip.startsWith(prefix + '.')) ?? ips[0] ?? '127.0.0.1'
 }
 
-async function relayUrl(url: string, mime: string, ua: string, tvHost: string) {
+async function relayUrl(url: string, mime: string, ua: string, tvHost: string, live?: boolean) {
   if (!relay) {
-    const server = http.createServer(serveRelay)
+    const server = http.createServer(createRelayHandler(relayed))
     await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '0.0.0.0', () => resolve()))
     relay = { server, port: (server.address() as AddressInfo).port }
   }
   const token = randomBytes(16).toString('hex')
   relayed.clear() // only the current cast is served
-  relayed.set(token, { url, mime, ua })
+  relayed.set(token, { url, mime, ua, live })
   const ext = url.split('?')[0].split('.').pop()?.toLowerCase() ?? 'mp4'
   return `http://${lanIpFor(tvHost)}:${relay.port}/${token}/video.${ext}`
 }
 
 let seek: ReturnType<typeof setTimeout> | undefined
 
-async function soap(control: string, action: string, args: string) {
+async function soap(control: string, action: string, args: string): Promise<string> {
   const body = `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:${action} xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID>${args}</u:${action}></s:Body></s:Envelope>`
   const res = await fetch(control, {
     method: 'POST',
@@ -213,9 +211,10 @@ async function soap(control: string, action: string, args: string) {
     const desc = xml.match(/<errorDescription>([^<]*)</)?.[1]
     throw new Error(`${action} failed (${res.status}${code ? `, UPnP ${code}${desc ? ` ${desc}` : ''}` : ''})`)
   }
+  return res.text()
 }
 
-async function castDlna(control: string, host: string, m: CastMedia, ua: string) {
+async function castDlna(control: string, host: string, m: CastMedia, ua: string, onEnd: OnEnd) {
   const mime = mimeOf(m.url)
   const load = async (url: string, type: string) => {
     // Samsung TVs want DIDL-Lite metadata with a protocolInfo, or they reject the URI
@@ -228,14 +227,16 @@ async function castDlna(control: string, host: string, m: CastMedia, ua: string)
   // 3) Samsung's older Matroska type for .mkv
   const attempts: [() => Promise<string>, string][] = [
     [async () => m.url, mime],
-    [() => relayUrl(m.url, mime, ua, host), mime],
-    ...(mime === 'video/x-matroska' ? [[() => relayUrl(m.url, 'video/x-mkv', ua, host), 'video/x-mkv'] as [() => Promise<string>, string]] : [])
+    [() => relayUrl(m.url, mime, ua, host, m.live), mime],
+    ...(mime === 'video/x-matroska' ? [[() => relayUrl(m.url, 'video/x-mkv', ua, host, m.live), 'video/x-mkv'] as [() => Promise<string>, string]] : [])
   ]
   let last: Error | null = null
+  let worked: [() => Promise<string>, string] | null = null
   for (const [url, type] of attempts) {
     try {
       await load(await url(), type)
       last = null
+      worked = [url, type]
       break
     } catch (e) {
       last = e as Error
@@ -255,16 +256,44 @@ async function castDlna(control: string, host: string, m: CastMedia, ua: string)
     // the TV must be playing before it accepts a seek
     seek = setTimeout(() => soap(control, 'Seek', `<Unit>REL_TIME</Unit><Target>${hms}</Target>`).catch(() => {}), 4000)
   }
-  return { stop: () => (clearTimeout(seek), soap(control, 'Stop', '').catch(() => {})) }
+  // Watch the TV: one that stopped on its own (the stream hiccuped) is told to play again, a live one a few times;
+  // one that no longer answers ends the cast with a message instead of leaving the app pretending
+  let reloads = 0, silent = 0, idle = 0, stopped = false, answered = false, since = Date.now()
+  const watch = setInterval(async () => {
+    if (stopped || !worked || Date.now() - since < 20_000) return // a TV may say "stopped" for a while before a slow stream has loaded
+    try {
+      const state = (await soap(control, 'GetTransportInfo', '')).match(/<CurrentTransportState>([^<]*)</)?.[1]
+      silent = 0
+      answered = true
+      if (state === 'PLAYING') return void ((reloads = 0), (idle = 0))
+      if ((state !== 'STOPPED' && state !== 'NO_MEDIA_PRESENT') || ++idle < 2) return // buffering, paused, or only once: leave it
+      idle = 0
+      if (!m.live || reloads >= 3) return end(m.live ? 'The stream kept stopping on the TV, so casting ended. The channel may be offline.' : 'The TV stopped playing.')
+      reloads++
+      since = Date.now()
+      await load(await worked[0](), worked[1])
+    } catch (e) {
+      // a TV that answers with an error to the status question doesn't support it: just don't watch it
+      if (!answered && /failed \(\d+/.test((e as Error).message)) return void clearInterval(watch)
+      if (++silent >= 3) end('Lost contact with the TV, so casting stopped.')
+    }
+  }, 8000)
+  const end = (why: string) => {
+    if (stopped) return
+    stopped = true
+    clearInterval(watch)
+    onEnd(why)
+  }
+  return { stop: () => ((stopped = true), clearInterval(watch), clearTimeout(seek), soap(control, 'Stop', '').then(() => {}, () => {})) }
 }
 
-export async function startCast(id: string, media: CastMedia, ua: string): Promise<{ ok: boolean; error?: string }> {
+export async function startCast(id: string, media: CastMedia, ua: string, onEnd: OnEnd = () => {}): Promise<{ ok: boolean; error?: string }> {
   const dev = devices.get(id)
   if (!dev) return { ok: false, error: 'That TV is no longer available. Search again.' }
   if (!/^https?:\/\//i.test(media.url)) return { ok: false, error: 'Only internet streams can be cast.' }
   await stopCast()
   try {
-    session = dev.kind === 'chromecast' ? await castChromecast(dev.host, dev.port ?? 8009, media) : await castDlna(dev.control!, dev.host, media, ua)
+    session = dev.kind === 'chromecast' ? await castChromecast(dev.host, dev.port ?? 8009, media, onEnd) : await castDlna(dev.control!, dev.host, media, ua, onEnd)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: (e as Error).message }

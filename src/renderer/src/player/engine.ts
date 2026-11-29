@@ -72,6 +72,7 @@ type NativeAudio = { label: string; language: string; enabled: boolean }
 
 /** Samsung TVs: video buffers live in the same limited memory as the app, so keep them short */
 const TV = typeof (window as { tizen?: unknown }).tizen !== 'undefined'
+// (TVs also don't chase the live edge: catching up by skipping ahead stutters a slow decoder, a few seconds of delay is fine)
 
 export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: string, live: boolean, onFatal: (msg: string) => void, onTracks: () => void): Engine {
   if (kind === 'hls') {
@@ -119,7 +120,7 @@ export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: str
     const p = mpegts.createPlayer(
       { type: /\.flv(\?|$)/i.test(url) ? 'flv' : 'mpegts', isLive: live, url },
       {
-        enableWorker: true, lazyLoad: !live, liveBufferLatencyChasing: live, liveBufferLatencyMaxLatency: 8, liveBufferLatencyMinRemain: 2,
+        enableWorker: true, lazyLoad: !live, liveBufferLatencyChasing: live && !TV, liveBufferLatencyMaxLatency: 8, liveBufferLatencyMinRemain: 2,
         autoCleanupSourceBuffer: true,
         // default keeps 3 minutes of watched video (hundreds of MB at 4K bitrates): too much for a TV
         ...(TV ? { autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 15, lazyLoadMaxDuration: 60 } : {})

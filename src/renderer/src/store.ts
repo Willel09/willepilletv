@@ -261,7 +261,7 @@ export async function boot() {
   // the guide only covers the next hours (12 on TVs): keep it fresh while the app stays open
   setInterval(() => {
     const epg = get().epg
-    if (get().sources.length && !get().loading && (!epg || Date.now() - epg.updatedAt > (api.device === 'tv' ? 4 : 6) * 3600_000)) refreshEpg()
+    if (!get().player && get().sources.length && !get().loading && (!epg || Date.now() - epg.updatedAt > (api.device === 'tv' ? 4 : 6) * 3600_000)) refreshEpg()
   }, 30 * 60_000)
   if (!s.sources.length) return
   const empty = !library || !(library.channels.length || library.movies.length || library.series.length)
@@ -477,6 +477,8 @@ let syncAgain = false
 
 export function scheduleSync(delay = 2500) {
   if (!get().sync.code) return
+  // TV: not while something plays (decrypting and merging stutters the picture); the next interval after it stops picks it up
+  if (api.device === 'tv' && get().player) return
   clearTimeout(syncTimer)
   syncTimer = setTimeout(syncNow, delay)
 }
@@ -600,7 +602,8 @@ function startSync() {
   started = true
   syncNow()
   // pick up changes from other devices (e.g. something added to the watchlist on the PC shows up on the TV)
-  setInterval(() => document.visibilityState === 'visible' && syncNow(), 60_000)
+  // not while something plays: on a TV, decrypting and merging the documents every minute stutters the picture
+  setInterval(() => document.visibilityState === 'visible' && !get().player && syncNow(), 60_000)
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && syncNow())
 }
 

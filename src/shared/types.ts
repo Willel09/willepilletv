@@ -344,6 +344,8 @@ export interface IptvApi {
     discover(): Promise<CastDevice[]>
     start(deviceId: string, media: CastMedia): Promise<{ ok: boolean; error?: string }>
     stop(): Promise<void>
+    /** The cast ended by itself (the TV went away, or the stream kept failing): why, in a sentence */
+    onEnded(cb: (why: string) => void): () => void
   }
   /** Look at a stream that won't play: HTTP answer, codecs, Xtream connection count (see core/probe.ts) */
   probe?(url: string): Promise<ProbeResult>

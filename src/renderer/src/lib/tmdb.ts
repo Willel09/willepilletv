@@ -3,7 +3,7 @@ import { titleKey } from '../../../shared/core/dedupe'
 import { fetchGenreTitles, fetchNextEpisode, fetchPerson, fetchRecommendations, fetchTrailer, MOVIE_GENRES, resolveTmdb, SERIES_GENRES, type GetJson, type NextEpisode, type Person, type TmdbKind, type TmdbTitle, type Trailer } from '../../../shared/core/tmdb'
 import type { Movie, Show } from '../../../shared/types'
 import { cleanName } from './format'
-import { index, useApp } from '../store'
+import { api, index, useApp } from '../store'
 
 type Title = Movie | Show
 
@@ -263,7 +263,7 @@ export function useGenreRows(): GenreRow[] {
   const library = useApp((s) => s.library)
   const [rows, setRows] = useState<GenreRow[]>([])
   useEffect(() => {
-    if (!key || !library) return setRows([])
+    if (!key || !library || api.device === 'tv') return setRows([]) // TVs: dozens of requests and library scans are too much for them
     let live = true
     const timer = setTimeout(() => {
       void (async () => {
@@ -302,7 +302,7 @@ export function useComingSoon(followed: Title[]): ComingSoon[] {
   const [rows, setRows] = useState<ComingSoon[]>([])
   const ids = followed.filter((x) => x.kind === 'series').slice(0, 24).map((x) => x.id).join('|')
   useEffect(() => {
-    if (!key || !ids) return setRows([])
+    if (!key || !ids || api.device === 'tv') return setRows([])
     let live = true
     const shows = followed.filter((x) => x.kind === 'series').slice(0, 24)
     void (async () => {

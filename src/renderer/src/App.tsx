@@ -20,7 +20,7 @@ import Live from './screens/Live'
 import Random from './screens/Random'
 import Search from './screens/Search'
 import Settings, { SourceSheet } from './screens/Settings'
-import { api, boot, closeDetail, closePerson, index, play, playChannel, resume, resumable, setTab, toast, useApp } from './store'
+import { api, boot, closeDetail, closePerson, index, play, setCastTo, playChannel, resume, resumable, setTab, toast, useApp } from './store'
 
 
 function Screen() {
@@ -75,6 +75,9 @@ export default function App() {
     return () => clearTimeout(id)
   }, [full])
   const hide = covered ? { visibility: 'hidden' as const } : undefined
+
+  // a cast that ended by itself (the TV was switched off, the stream kept failing): say so instead of showing a dead cast screen
+  useEffect(() => api.cast?.onEnded((why) => (setCastTo(null), toast(why))), [])
 
   // Windows tray icon: what its menu asks for, and what its "Continue" entry says
   useEffect(

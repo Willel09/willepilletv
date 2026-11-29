@@ -34,7 +34,8 @@ const api: IptvApi = {
   cast: {
     discover: () => ipcRenderer.invoke('cast:discover'),
     start: (id, media) => ipcRenderer.invoke('cast:start', id, media),
-    stop: () => ipcRenderer.invoke('cast:stop')
+    stop: () => ipcRenderer.invoke('cast:stop'),
+    onEnded: (cb) => on('cast:ended', cb)
   },
   openInVlc: (url, title) => ipcRenderer.invoke('vlc:open', url, title),
   win: {

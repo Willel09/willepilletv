@@ -22,6 +22,14 @@ import { startTray } from './tray'
 
 registerScheme() // lumen-dl:// plays downloaded files, see downloads.ts
 
+// Node's built-in fetch (undici) can throw "assert(!this.paused)" from a socket callback when a server closes a slow-read
+// connection. It is nobody's code to catch it in, and it used to stop the whole app with an error box: log it and carry on.
+// Anything else still gets the usual error box.
+process.on('uncaughtException', (e) => {
+  if (/undici/i.test(String((e as Error)?.stack))) return void console.error('ignored undici error:', (e as Error).message)
+  dialog.showErrorBox('A JavaScript error occurred in the main process', String((e as Error)?.stack ?? e))
+})
+
 // Lets <video> expose audioTracks for multi-language MP4/MKV files
 app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks')
 // HEVC (H.265) through the PC's graphics chip. Needs a GPU that decodes it and, on Windows, Microsoft's free "HEVC Video Extensions"
@@ -212,7 +220,7 @@ function registerIpc() {
     /^https?:\/\//i.test(url) ? probeStream(url, (u, init) => net.fetch(u, init), settings().userAgent || DEFAULT_SETTINGS.userAgent) : { status: 0, codecs: [] }
   )
   ipcMain.handle('cast:discover', () => discoverCast())
-  ipcMain.handle('cast:start', (_e, id: string, media: CastMedia) => startCast(id, media, settings().userAgent || DEFAULT_SETTINGS.userAgent))
+  ipcMain.handle('cast:start', (_e, id: string, media: CastMedia) => startCast(id, media, settings().userAgent || DEFAULT_SETTINGS.userAgent, (why) => (void stopCast(), send('cast:ended', why))))
   ipcMain.handle('cast:stop', () => stopCast())
   ipcMain.handle('vlc:open', (_e, url: string, title: string) => {
     // Only hand real stream URLs to VLC so a crafted playlist entry can't pass VLC command-line options
