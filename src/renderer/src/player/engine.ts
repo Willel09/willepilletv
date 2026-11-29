@@ -1,5 +1,6 @@
 import Hls, { type ErrorData } from 'hls.js'
 import mpegts from 'mpegts.js'
+import { capLevel } from '../lib/quality'
 
 export type EngineKind = 'hls' | 'mpegts' | 'native'
 export interface Track {
@@ -16,6 +17,10 @@ export interface Engine {
   currentSub(): number
   setAudio(id: number): void
   setSub(id: number): void
+  /** Adaptive (HLS) streams: the qualities on offer, the one chosen by hand (-1 = automatic) and a way to choose */
+  levels?(): { id: number; height: number }[]
+  currentLevel?(): number
+  setLevel?(id: number): void
 }
 
 /** Which playback engines to try, in order, for a stream URL */
@@ -74,7 +79,8 @@ type NativeAudio = { label: string; language: string; enabled: boolean }
 const TV = typeof (window as { tizen?: unknown }).tizen !== 'undefined'
 // (TVs also don't chase the live edge: catching up by skipping ahead stutters a slow decoder, a few seconds of delay is fine)
 
-export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: string, live: boolean, onFatal: (msg: string) => void, onTracks: () => void): Engine {
+/** `maxHeight`: adaptive streams stay at or under this picture height (0 = no limit) */
+export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: string, live: boolean, onFatal: (msg: string) => void, onTracks: () => void, maxHeight = 0): Engine {
   if (kind === 'hls') {
     const hls = new Hls({
       enableWorker: true,
@@ -95,7 +101,10 @@ export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: str
       onFatal(describeHls(d))
     })
     for (const ev of [Hls.Events.MANIFEST_PARSED, Hls.Events.AUDIO_TRACKS_UPDATED, Hls.Events.SUBTITLE_TRACKS_UPDATED, Hls.Events.AUDIO_TRACK_SWITCHED, Hls.Events.SUBTITLE_TRACK_SWITCH]) hls.on(ev, onTracks)
-    hls.on(Hls.Events.MANIFEST_PARSED, () => void video.play().catch(() => {}))
+    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (maxHeight) hls.autoLevelCapping = capLevel(hls.levels.map((l) => l.height), maxHeight)
+      void video.play().catch(() => {})
+    })
     hls.loadSource(url)
     hls.attachMedia(video)
     hls.subtitleDisplay = false
@@ -103,6 +112,9 @@ export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: str
     return {
       kind,
       destroy: () => hls.destroy(),
+      levels: () => hls.levels.map((l, i) => ({ id: i, height: l.height })).filter((l) => l.height > 0),
+      currentLevel: () => hls.manualLevel,
+      setLevel: (id) => (hls.currentLevel = id),
       audio: () => hls.audioTracks.map((t, i) => ({ id: i, label: label(t, i) })),
       subs: () => hls.subtitleTracks.map((t, i) => ({ id: i, label: label(t, i) })),
       currentAudio: () => hls.audioTrack,

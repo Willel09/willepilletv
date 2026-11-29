@@ -515,6 +515,9 @@ export default function Settings() {
           <Line label="Preferred quality" hint="For titles that come in several copies: starts on the best one that is not above this. Auto picks the best.">
             <Segmented layoutId="quality" value={s.quality} onChange={(quality) => updateSettings({ quality })} options={[{ value: 'auto', label: 'Auto' }, { value: '4k', label: '4K' }, { value: '1080p', label: '1080p' }, { value: '720p', label: '720p' }]} />
           </Line>
+          <Line label="Max resolution" hint="For steadier streaming of 8K and 4K. Adaptive (HLS) streams stay under it; a channel named 8K or 4K plays the provider's lower version of it (FHD, HD...) when there is one. A stream with only one quality can't be lowered.">
+            <Segmented layoutId="maxres" value={s.maxResolution} onChange={(maxResolution) => updateSettings({ maxResolution })} options={[{ value: 'none', label: 'No limit' }, { value: '1080p', label: '1080p' }, { value: '720p', label: '720p' }, { value: '480p', label: '480p' }]} />
+          </Line>
           <Line label="Autoplay next episode">
             <Toggle label="Autoplay next episode" checked={s.autoplayNext} onChange={(autoplayNext) => updateSettings({ autoplayNext })} />
           </Line>

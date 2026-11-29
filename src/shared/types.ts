@@ -186,6 +186,8 @@ export interface Settings {
   autoplayNext: boolean
   /** which copy of a title with several to start on (the best one not above it); auto = the best */
   quality: 'auto' | '4k' | '1080p' | '720p'
+  /** steadier streaming on big pictures: adaptive streams stay at or under this, and a channel named 8K/4K plays its lower-named version if there is one */
+  maxResolution: 'none' | '1080p' | '720p' | '480p'
   refreshHours: number
   /** minutes without input before the screensaver starts; 0 = never */
   screensaverMins: number
@@ -284,6 +286,7 @@ export const DEFAULT_SETTINGS: Settings = {
   removeBs: false,
   autoplayNext: true,
   quality: 'auto',
+  maxResolution: 'none',
   refreshHours: 12,
   screensaverMins: 5,
   downloadLimitGb: 20,

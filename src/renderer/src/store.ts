@@ -25,6 +25,7 @@ import {
   type StoreShape
 } from '../../shared/types'
 import { cleanName } from './lib/format'
+import { cappedSibling, capHeight, heightLabel, heightOf } from './lib/quality'
 import { words } from './lib/search'
 import * as sync from './lib/sync'
 import { hexToRgb, themeById } from './lib/themes'
@@ -676,6 +677,14 @@ export function playPreviousChannel() {
 }
 
 export function playChannel(channel: Channel, channels?: Channel[]) {
+  // Max resolution (Settings): a channel named 8K/4K above the cap plays the provider's best lower version of it, if there is one
+  const cap = capHeight(get().settings.maxResolution)
+  const wants = heightOf(channel.name)
+  if (cap && wants > cap) {
+    const alt = cappedSibling(channel, index().channels, cap)
+    toast(alt ? `Max resolution ${heightLabel(cap)}: playing “${cleanName(alt.name)}” instead of the ${heightLabel(wants)} channel` : `This channel is ${heightLabel(wants)} and has no lower version in your list, so it can't be lowered`)
+    if (alt) channel = alt
+  }
   const cur = get().player
   if (cur?.channel && cur.channel.id !== channel.id) previousChannel = { channel: cur.channel, channels: cur.channels }
   play({ kind: 'live', id: channel.id, url: urlOf(channel), title: channel.name, poster: channel.logo, channel, channels })

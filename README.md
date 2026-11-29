@@ -153,6 +153,7 @@ You need **Node.js 22 LTS** from <https://nodejs.org>.
   - **Reminders for live programmes:** the bell on a programme in the TV Guide sends a notification when it starts (the first time, Lumen asks for permission to notify).
   - **Coming Soon:** a Home row with the next episodes (within two months) of series you follow (watchlist or favorites). Needs the TMDB key.
   - **Your Stats** (Settings): watch time for the last 7 days, 30 days and year, days in a row, your most active weekday and your five most watched titles. Counted on this device, per profile.
+  - **Max resolution** (Settings → Playback): for steadier streaming of 8K and 4K. Adaptive (HLS) streams stay at or under the limit, and a channel named 8K or 4K plays the provider's best lower version of it (FHD, HD...) when your list has one. A stream with only one quality can't be lowered, and the app says so. The player's **Quality** button picks a level of an adaptive stream by hand, or another version of the channel.
   - **Preferred quality** (Settings → Playback): Auto, 4K, 1080p or 720p. Titles with several copies start on the best one not above it.
   - **Share as card:** the share button on a title page copies a picture card (poster, title, year, rating) to the clipboard, or saves it as a PNG.
   - **Not for me** in Random: that title never comes up again (reset in Settings → Cache & learned data).

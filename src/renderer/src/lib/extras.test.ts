@@ -9,7 +9,7 @@ const mem = new Map<string, string>()
 }
 const { addWatch, readWatch, summarize, dayKey } = await import('./stats.ts')
 const { recordSkip, introOf, inIntro, isIntroSkip } = await import('./intro.ts')
-const { pickVersion, heightOf } = await import('./quality.ts')
+const { pickVersion, heightOf, capLevel, channelBase, siblingsOf, cappedSibling, heightLabel, capHeight } = await import('./quality.ts')
 
 test('stats: totals by window, streak, best weekday and top titles', () => {
   const now = new Date(2026, 10, 25, 20, 0).getTime() // Wed 25 Nov 2026
@@ -61,4 +61,28 @@ test('quality: the best copy not above the wish, else the lowest above; auto kee
   assert.equal(pickVersion([{ label: '4K' }, { label: '1080P' }], '720p'), 1) // nothing at or under 720: the lowest above
   assert.equal(pickVersion([{ label: 'x' }, { label: 'y' }], '1080p'), 0) // no stated quality: first copy
   assert.equal(pickVersion(undefined, '720p'), 0)
+})
+
+test('resolution cap: the level to cap an adaptive stream at', () => {
+  assert.equal(capLevel([480, 720, 1080, 2160, 4320], 1080), 2)
+  assert.equal(capLevel([4320, 2160, 1080], 1080), 2) // order does not matter
+  assert.equal(capLevel([2160, 4320], 1080), 0) // everything is above the cap: the lowest there is
+  assert.equal(capLevel([480, 720], 0), -1) // no cap wished
+  assert.equal(capLevel([0, 0], 720), -1) // levels that don't say their height can't be capped
+  assert.equal(capHeight('720p'), 720)
+  assert.equal(capHeight(undefined), 0)
+  assert.equal(heightLabel(4320) + heightLabel(2160) + heightLabel(720), '8K4K720p')
+  assert.equal(heightOf('BBC One 8K'), 4320)
+})
+
+test('other versions of a channel: same name without the quality tags, same source', () => {
+  const ch = (id: string, name: string, sourceId = 's1') => ({ id, name, sourceId })
+  const all = [ch('1', 'UK: BBC One 8K'), ch('2', 'UK: BBC One FHD'), ch('3', '|UK| BBC One HD'), ch('4', 'BBC One SD'), ch('5', 'BBC Two HD'), ch('6', 'UK: BBC One 4K', 's2'), ch('7', 'BBC One')]
+  assert.equal(channelBase('UK: BBC One 8K'), 'bbc one')
+  assert.equal(channelBase('[UK] BBC One HEVC 50FPS'), 'bbc one')
+  assert.deepEqual(siblingsOf(all[0], all).map((s) => s.channel.id), ['2', '3', '4', '7']) // not BBC Two, not another source
+  assert.equal(cappedSibling(all[0], all, 1080)?.id, '2') // 1080p wanted: FHD
+  assert.equal(cappedSibling(all[0], all, 720)?.id, '3') // 720p wanted: HD
+  assert.equal(cappedSibling(all[0], all, 240), null) // nothing that low
+  assert.equal(cappedSibling(ch('9', 'Lonely 8K'), all, 1080), null)
 })

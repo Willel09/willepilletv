@@ -1,13 +1,14 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle, Captions, Maximize2, X, ChevronDown, ChevronLeft, ChevronUp, Copy, ExternalLink, Gauge, Heart, Languages, Maximize, Minimize,
-  Cast, Moon, Pause, Pin, PictureInPicture2, Play, RotateCcw, RotateCw, SkipForward, Volume1, Volume2, VolumeX
+  Cast, Moon, Pause, Pin, PictureInPicture2, Play, RotateCcw, RotateCw, Signal, SkipForward, Volume1, Volume2, VolumeX
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Spinner } from '../components/ui'
 import { nowNext, useNow } from '../lib/epg'
 import { artUrl, cleanName, clock, duration } from '../lib/format'
 import { inIntro, introOf, recordSkip } from '../lib/intro'
+import { capHeight, heightLabel, siblingsOf } from '../lib/quality'
 import { addWatch } from '../lib/stats'
 import { sheetSpring, spring } from '../lib/motion'
 import type { CastDevice } from '../../../shared/types'
@@ -139,7 +140,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
   const [muted, setMuted] = useState(false)
   const [res, setRes] = useState('')
   const [rate, setRate] = useState(1)
-  const [menu, setMenu] = useState<'audio' | 'subs' | 'speed' | 'sleep' | 'cast' | null>(null)
+  const [menu, setMenu] = useState<'audio' | 'subs' | 'speed' | 'sleep' | 'cast' | 'quality' | null>(null)
   const castTo = useApp((s) => s.castTo)
   const casting = useRef(false)
   casting.current = !!castTo
@@ -151,6 +152,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
   // last 30 s of an episode (the "next episode" card) and the learned intro stretch: set only when they change, so the
   // 4-times-a-second time updates don't re-render the player while its controls are hidden
   const [soon, setSoon] = useState(false)
+  const [level, setLevel] = useState(-1)
   const [soonOff, setSoonOff] = useState(false)
   const [introOn, setIntroOn] = useState(false)
   const intro = useMemo(() => (req.kind === 'episode' && req.show ? introOf(req.show.id) : null), [req])
@@ -291,7 +293,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
       const e = engine.current
       if (e) setTracks({ audio: e.audio(), subs: e.subs(), ca: e.currentAudio(), cs: e.currentSub() })
     }
-    engine.current = createEngine(engines[engineIdx], v, playUrl, live, fail, syncTracks)
+    engine.current = createEngine(engines[engineIdx], v, playUrl, live, fail, syncTracks, capHeight(settings.maxResolution))
     return () => {
       done = true
       clearTimeout(stall)
@@ -548,6 +550,19 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
     }
   }, [req, mini, live, nextEp])
 
+  // Quality menu: the levels of an adaptive stream, and (live) the provider's other versions of the channel, e.g. FHD next to 8K
+  const levels = engine.current?.levels?.() ?? []
+  const others = useMemo(() => (menu === 'quality' && req.channel ? siblingsOf(req.channel, index().channels) : []), [menu, req.channel]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cap = capHeight(settings.maxResolution)
+  const hasQuality = levels.length > 1 || !!(live && req.channel)
+  const qualities: { value: string; label: string }[] =
+    hasQuality
+      ? [
+          ...(levels.length > 1 ? [{ value: 'auto', label: cap ? `Auto (up to ${heightLabel(cap)})` : 'Auto' }, ...[...levels].sort((a, b) => b.height - a.height).map((l) => ({ value: `l:${l.id}`, label: heightLabel(l.height) }))] : []),
+          ...others.sort((a, b) => b.height - a.height).map((o) => ({ value: `c:${o.channel.id}`, label: `${cleanName(o.channel.name)}${o.height ? ` · ${heightLabel(o.height)}` : ''}` }))
+        ]
+      : []
+
   const shown = !mini && (visible || !playing || !!menu || !!error)
   // Time and buffer only matter while something on screen shows them: otherwise skip the re-render (4x a second)
   const watching = shown || mini
@@ -742,6 +757,27 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
                 )}
               </AnimatePresence>
             </div>
+            {hasQuality && (
+              <div className="relative" onClick={(e) => e.stopPropagation()}>
+                <CtrlBtn label="Quality" active={menu === 'quality' || level >= 0} onClick={() => setMenu(menu === 'quality' ? null : 'quality')}><Signal className="size-5" /></CtrlBtn>
+                <AnimatePresence>
+                  {menu === 'quality' && (
+                    <Menu
+                      title="Quality"
+                      value={level >= 0 ? `l:${level}` : 'auto'}
+                      options={qualities.length ? qualities : [{ value: 'auto', label: 'Only one quality in this stream' }]}
+                      onPick={(v) => {
+                        setMenu(null)
+                        if (v.startsWith('c:')) return void playChannel(index().channels.find((c) => c.id === v.slice(2))!, req.channels)
+                        const id = v === 'auto' ? -1 : +v.slice(2)
+                        engine.current?.setLevel?.(id)
+                        setLevel(id)
+                      }}
+                    />
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
             {!live && (
               <div className="relative" onClick={(e) => e.stopPropagation()}>
                 <CtrlBtn label="Playback speed" active={menu === 'speed' || rate !== 1} onClick={() => setMenu(menu === 'speed' ? null : 'speed')}><Gauge className="size-5" /></CtrlBtn>
