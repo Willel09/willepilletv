@@ -59,7 +59,7 @@ export function Hero({ items }: { items: (Movie | Show)[] }) {
             )}
           </motion.div>
         </AnimatePresence>
-        <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--base-rgb)/0.92)] via-[rgb(var(--base-rgb)/0.45)] to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--base-rgb)/0.92)] via-[rgb(var(--base-rgb)/0.68)] to-[rgb(var(--base-rgb)/0.12)]" />
         <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[rgb(var(--base-rgb)/0.55)] to-transparent" />
         {tv && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[rgb(var(--base-rgb))] to-transparent" />}
       </div>
@@ -90,7 +90,7 @@ export function Hero({ items }: { items: (Movie | Show)[] }) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={softSpring}
-            className="max-w-2xl"
+            className="halo max-w-2xl"
           >
             <div className="mb-3 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-fg/60">
               <span className="rounded-md bg-fg/12 px-2 py-0.5 text-fg/80">{item.kind === 'series' ? 'Series' : 'Movie'}</span>

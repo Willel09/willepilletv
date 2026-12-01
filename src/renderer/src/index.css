@@ -32,6 +32,7 @@
   --glass-top: rgb(255 255 255 / 0.28);
   --glass-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.65), 0 10px 30px -10px rgb(0 0 0 / 0.45);
   --card-bg: rgb(255 255 255 / 0.06);
+  --halo: rgb(0 0 0 / 0.62);
   color-scheme: dark;
 }
 [data-theme='light'] {
@@ -42,7 +43,12 @@
   --glass-top: rgb(255 255 255 / 1);
   --glass-shadow: 0 30px 70px -24px rgb(30 40 80 / 0.28), 0 8px 24px -10px rgb(30 40 80 / 0.16);
   --card-bg: rgb(0 0 0 / 0.05);
+  --halo: rgb(255 255 255 / 0.8);
   color-scheme: light;
+}
+/* Text over artwork (banner, title page): a soft outline in the opposite tone, so white text stays readable on a white poster */
+.halo {
+  text-shadow: 0 1px 2px var(--halo), 0 2px 22px var(--halo), 0 0 3px var(--halo);
 }
 /* The player is always dark whatever the theme */
 .force-dark {

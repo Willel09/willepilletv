@@ -194,6 +194,10 @@ You need **Node.js 22 LTS** from <https://nodejs.org>.
 
 ---
 
+## Genres
+
+*Movies* and *Series* list **Genre · Action**, **Genre · Comedy** … above the provider's own categories: a category counts for every genre its name mentions (any country tag, quality tag or language: "SE | ACTION 4K", "EN - Action & Adventure HD", "Komedi", "Skräck", "Dokumentär"), and a film that sits in several of them is listed once. On a title's page, the provider's genre text is cleaned the same way ("Action, Sci-Fi / Aventura" becomes "Action · Sci-Fi · Adventure").
+
 ## Performance goals and what was measured
 
 Goals for TV and Windows, and where they stand. Measured with the production build in Chromium on a development machine (the Windows app itself, with its worker and IPC, ran under a virtual display), a synthetic provider with 500,000 titles. "TV-like" = the CPU slowed down 4–6×, no blurs, as on a Samsung TV. There is no graphics card in that setup and no real TV: treat these as relative numbers, not guarantees. The scripts are not part of the repository. **To measure on your own device: Settings → Performance** shows what that device measured at its last start and during use (start until Home shows rows, library and guide in, category change, search) next to the goals; "Copy report" puts it on the clipboard (PC).

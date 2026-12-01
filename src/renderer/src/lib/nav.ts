@@ -71,6 +71,35 @@ export function pick(a: DOMRect, rects: DOMRect[], dir: Dir): number {
 
 const visible = (el: HTMLElement) => el.tabIndex >= 0 && el.offsetWidth > 0 && el.offsetHeight > 0
 
+/**
+ * Moves every scrolling ancestor of `el` just far enough that it lies inside its visible area, with room for the focus ring (and
+ * on the page itself, below the menu bar). Does nothing when it already does. Compared with the scroller's own rectangle, so it
+ * does not matter how the TV scales the page.
+ */
+export function keepInView(el: HTMLElement) {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const cs = getComputedStyle(p)
+    const sx = /auto|scroll/.test(cs.overflowX) && p.scrollWidth > p.clientWidth + 1
+    const sy = /auto|scroll/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1
+    if (!sx && !sy) continue
+    const c = p.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    if (sx) {
+      const left = r.left - (c.left + 72)
+      const right = r.right - (c.right - 72)
+      if (left < 0) p.scrollLeft += left
+      else if (right > 0) p.scrollLeft += Math.min(right, r.left - (c.left + 72)) // never so far that the left edge goes out
+    }
+    if (sy) {
+      // a scroller that starts at the top of the screen runs under the menu bar
+      const top = r.top - (c.top + (c.top < 60 ? 110 : 16))
+      const bottom = r.bottom - (c.bottom - (c.top < 60 ? 56 : 16))
+      if (top < 0) p.scrollTop += top
+      else if (bottom > 0) p.scrollTop += Math.min(bottom, r.top - (c.top + (c.top < 60 ? 110 : 16)))
+    }
+  }
+}
+
 export function initSpatialNav() {
   const tv = () => document.documentElement.dataset.device === 'tv'
   // where focus was outside any overlay, to return to it when the overlay closes
@@ -142,10 +171,14 @@ export function initSpatialNav() {
       else best = inside[Math.max(0, pick(from, inside.map((el) => rect.get(el)!), dir))] ?? best
     }
     best.focus({ preventScroll: true })
-    if (tv())
+    if (tv()) {
       // TVs: rows move to the middle of the screen (never under the menu bar), and jump instead of gliding
       best.scrollIntoView({ block: dir === 'up' || dir === 'down' ? 'center' : 'nearest', inline: 'nearest', behavior: 'auto' })
-    else best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+      // ... and then checked: the selected card (with its focus ring) must really be inside what is shown. Again a frame later,
+      // when a list has drawn its new rows and moved things around.
+      keepInView(best)
+      requestAnimationFrame(() => best.isConnected && keepInView(best))
+    } else best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }
   // TVs: when an overlay closes, its focused button disappears and focus falls to the page; put it back at once
   const mo = new MutationObserver(() => {

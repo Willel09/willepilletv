@@ -1,3 +1,4 @@
+import { cleanGenres } from '../lib/genres'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ChevronLeft, Clapperboard, Download, EyeOff, ExternalLink, Heart, ListPlus, Play, Plus, RotateCcw, Share2, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -230,12 +231,12 @@ export default function Detail({ item }: { item: Movie | Show }) {
         <motion.div className={`absolute inset-0 overflow-hidden ${tv ? '' : '[mask-image:linear-gradient(to_bottom,black_50%,transparent)]'}`} initial={{ scale: 1.08 }} animate={{ scale: 1 }} transition={{ duration: 1.6, ease: [0.2, 0.7, 0.2, 1] }}>
           {art && (!tv || wideArt) && <img src={artUrl(art, 1280)} alt="" referrerPolicy="no-referrer" className={`size-full object-cover object-[center_20%] ${info.backdrop || (item.kind === 'series' && item.backdrop) ? '' : 'scale-110 blur-2xl saturate-150'}`} onError={(e) => (e.currentTarget.style.display = 'none')} />}
         </motion.div>
-        <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--base-rgb)/0.92)] via-[rgb(var(--base-rgb)/0.6)] to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[rgb(var(--base-rgb)/0.92)] via-[rgb(var(--base-rgb)/0.76)] to-[rgb(var(--base-rgb)/0.15)]" />
         <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[rgb(var(--base-rgb)/0.55)] to-transparent" />
         {tv && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[rgb(var(--base-rgb))] to-transparent" />}
 
         <div className="relative flex items-end gap-12 px-14 pb-14 pt-32">
-          <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ ...softSpring, delay: 0.08 }} className="min-w-0 max-w-3xl flex-1">
+          <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ ...softSpring, delay: 0.08 }} className="halo min-w-0 max-w-3xl flex-1">
             <IconButton label="Back" onClick={closeDetail} className="mb-8 size-11">
               <ChevronLeft className="size-5" />
             </IconButton>
@@ -257,7 +258,7 @@ export default function Detail({ item }: { item: Movie | Show }) {
                 )
               )}
               {info.duration && <span>{info.duration}</span>}
-              {info.genre && <span className="text-fg/50">{info.genre}</span>}
+              {cleanGenres(info.genre).length > 0 ? <span className="text-fg/50">{cleanGenres(info.genre).join(' · ')}</span> : info.genre && <span className="text-fg/50">{info.genre}</span>}
               {item.kind === 'series' && seasons.length > 0 && <span>{seasons.length} Season{seasons.length > 1 ? 's' : ''}</span>}
               {loading && <Spinner className="size-4 text-fg/40" />}
             </div>

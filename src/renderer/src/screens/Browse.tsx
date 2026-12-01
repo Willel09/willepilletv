@@ -1,4 +1,5 @@
-import { BookmarkCheck, Clapperboard, Heart, History, Library, List, Search, X } from 'lucide-react'
+import { buildGenres } from '../lib/genres'
+import { BookmarkCheck, Clapperboard, Heart, History, Library, List, Search, Tag, X } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { perfEnd } from '../lib/perf'
 import type { Movie, Show } from '../../../shared/types'
@@ -14,6 +15,7 @@ import { ALL, FAV } from './Live'
 export const RECENT = '__recent'
 const WATCH = '__watch'
 const LIST = '__list:'
+const GENRE = '__genre:'
 type Sort = 'added' | 'az' | 'rating'
 const collator = new Intl.Collator()
 /** Sorts a copy, unless the list already is in that order (the library usually is: most of the time costs nothing) */
@@ -50,6 +52,8 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
     () => (hideSeen && kind === 'movies' ? new Set(history.filter((h) => h.kind === 'movie' && h.duration > 0 && h.position >= h.duration * 0.95).map((h) => h.id)) : null),
     [hideSeen, kind, history]
   )
+  // the provider's categories read as genres ("SE | ACTION 4K" and "EN - Action HD" are both Action)
+  const genres = useMemo(() => buildGenres<Movie | Show>(groups), [groups])
   const cats = useMemo(
     () => [
       { key: ALL, label: kind === 'movies' ? 'All Movies' : 'All Series', count: all.length, icon: kind === 'movies' ? <Clapperboard className="size-4" /> : <Library className="size-4" /> },
@@ -57,9 +61,10 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
       { key: WATCH, label: 'Watchlist', count: watchlist.filter((f) => f.kind === itemKind).length, icon: <BookmarkCheck className="size-4" /> },
       { key: FAV, label: 'Favorites', count: favs.filter((f) => f.kind === itemKind).length, icon: <Heart className="size-4" /> },
       ...listsOf(customLists, profile).map((l) => ({ key: LIST + l.id, label: l.name, count: l.items.filter((f) => f.kind === itemKind).length, icon: <List className="size-4" /> })),
+      ...genres.map((g) => ({ key: GENRE + g.genre, label: `Genre · ${g.genre}`, count: g.items.length, icon: <Tag className="size-4" /> })),
       ...groups.map((g) => ({ key: g.name, label: g.name, count: g.items.length }))
     ],
-    [all, groups, favs, watchlist, customLists, profile, kind, itemKind]
+    [all, groups, genres, favs, watchlist, customLists, profile, kind, itemKind]
   )
 
   const items = useMemo(() => {
@@ -69,6 +74,7 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
     else if (group === FAV) list = favs.filter((f): f is Movie | Show => f.kind === itemKind)
     else if (group === WATCH) list = watchlist.filter((f) => f.kind === itemKind)
     else if (group.startsWith(LIST)) list = customLists.find((l) => l.id === group.slice(LIST.length))?.items.filter((f) => f.kind === itemKind) ?? []
+    else if (group.startsWith(GENRE)) list = genres.find((g) => g.genre === group.slice(GENRE.length))?.items ?? []
     else list = groups.find((g) => g.name === group)?.items ?? []
     const terms = words(dq).split(' ').filter(Boolean)
     if (seen) list = list.filter((m) => !seen.has(m.id) && !(m as Movie).versions?.some((v) => seen.has(v.id)))
@@ -76,7 +82,8 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
       // a big category is filtered from the search index (titles whose words start with the typed ones); small lists are just scanned
       const hits = list.length > 3000 ? matchingTitles(idx, kind, terms) : null
       if (hits) {
-        const inGroup = group === ALL || group === RECENT ? () => true : (x: Movie | Show) => x.group === group || !!x.groups?.includes(group)
+        const inGenre = group.startsWith(GENRE) ? new Set(list) : null // (the genre's own titles, to keep the matches that belong to it)
+        const inGroup = group === ALL || group === RECENT ? () => true : inGenre ? (x: Movie | Show) => inGenre.has(x) : (x: Movie | Show) => x.group === group || !!x.groups?.includes(group)
         list = hits.filter(inGroup)
       } else list = list.filter((it) => matchScore(idx.key(it), terms) !== null)
     }
@@ -84,7 +91,7 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
     if (sort === 'added') return sorted(list, (a, b) => (b.added ?? 0) - (a.added ?? 0))
     if (sort === 'az') return sorted(list, (a, b) => collator.compare(a.name, b.name))
     return sorted(list, (a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-  }, [all, groups, favs, watchlist, customLists, group, sort, itemKind, dq, idx, seen])
+  }, [all, groups, genres, favs, watchlist, customLists, group, sort, itemKind, dq, idx, seen])
 
   if (!all.length && loadingLib) return <Loading />
   if (!all.length)
