@@ -2,12 +2,13 @@
 // it from a provider's lists or a guide blocks for seconds; on the main thread Windows then shows
 // "Lumen is not responding". The library stays here; the main process only passes messages through.
 import { parentPort, workerData } from 'node:worker_threads'
-import { readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Epg, Library, Settings, Source } from '../shared/types'
 import { buildEpg, buildLibrary, emptyLibrary, isMerged, mergeLibrary } from '../shared/core/library'
 import { EPG_PIECE, groupEpg, groupsOfStored, splitGroups, type EpgGroup, type StoredEpg } from '../shared/core/epgpieces'
 import { gunzipSync } from 'node:zlib'
+import { readHead, readLibrary, readPiece, saveLibrary } from './libstore'
 
 const dir: string = workerData.dir
 const file = (name: string) => join(dir, `${name}.json`)
@@ -18,32 +19,47 @@ const write = (name: string, text: string) =>
     .then(() => rename(`${file(name)}.tmp`, file(name)))
     .catch(() => {})
 
-/** Parts of the library go out in pieces of this many items (see library:part) */
-const PART = 20_000
+/** The library lives on disk as pieces (see libstore.ts) and goes to the window as they are; it is parsed here only to refresh it or to match the guide */
 let library: Library | null = null
-/** the library being handed to the window, and which hand-over it is (pieces of an older one are refused) */
-let outgoing: { lib: Library; gen: number } | null = null
+/** the library being handed to the window: which version of the files it is, and which hand-over it is (pieces of an older one are refused) */
+let outgoing: { version: number; gen: number } | null = null
+let version = 0
 let gens = 0
 let loading: Promise<Library | null> | null = null
 // one read at a time: boot asks for the library and the guide refresh needs it too
 const loaded = () => (library ? Promise.resolve(library) : (loading ??= load().finally(() => (loading = null))))
 const load = async () => {
-  const text = await read('library')
-  try {
-    library = text ? (JSON.parse(text) as Library) : null
-  } catch {
-    library = null
-  }
-  // libraries cached unmerged (before 1.3.9) are merged once
-  if (library && !isMerged(library)) await mergeLibrary(library, progress), await write('library', JSON.stringify(library))
+  library = (await readLibrary(dir).catch(() => null)) ?? (await legacy())
   return library
 }
-const handOver = (lib: Library | null): Library | null => {
+/** library.json of versions before the pieces: read once, merged if it never was (before 1.3.9), saved as pieces, then removed */
+let migrating: Promise<Library | null> | null = null
+const legacy = () => (migrating ??= migrate().finally(() => (migrating = null)))
+const migrate = async () => {
+  const text = await read('library')
+  let lib: Library | null = null
+  try {
+    lib = text ? (JSON.parse(text) as Library) : null
+  } catch {
+    lib = null
+  }
   if (!lib) return null
+  if (!isMerged(lib)) await mergeLibrary(lib, progress)
+  await saveLibrary(dir, lib)
+  version++
+  await rm(file('library'), { force: true })
+  return lib
+}
+const handOver = async (): Promise<Library | null> => {
+  let head = await readHead(dir).catch(() => null)
+  if (!head) {
+    // nothing as pieces yet: an older version's file becomes pieces now
+    if (await legacy().catch(() => null)) head = await readHead(dir).catch(() => null)
+    if (!head) return null
+  }
   // the same library asked for again keeps its number, so two transfers of it don't invalidate each other
-  if (outgoing?.lib !== lib) outgoing = { lib, gen: ++gens }
-  const { gen } = outgoing
-  return { ...lib, channels: [], movies: [], series: [], parts: { channels: lib.channels.length, movies: lib.movies.length, series: lib.series.length, gen } }
+  if (outgoing?.version !== version) outgoing = { version, gen: ++gens }
+  return { ...head.meta, channels: [], movies: [], series: [], parts: { ...head.counts, gen: outgoing.gen } } as Library
 }
 /** The guide, handed to the window in pieces of at most EPG_PIECE programmes (1M programmes as one message was a 110 MB JSON.parse in the window) */
 let epgOut: { pieces: string[]; gen: number; served: number } | null = null
@@ -73,17 +89,22 @@ const get = (url: string, timeoutMs?: number) =>
   }).then((b) => Buffer.from(b[0] === 0x1f && b[1] === 0x8b ? gunzipSync(b) : b).toString('utf8'))
 
 const ops: Record<string, (...args: never[]) => Promise<unknown>> = {
-  get: async () => handOver(await loaded()),
+  get: () => handOver(),
   refresh: async (sources: Source[], s: Settings) => {
     library = await buildLibrary(sources, s, get, progress, { previous: await loaded() })
-    await write('library', JSON.stringify(library))
-    return handOver(library)
+    await saveLibrary(dir, library)
+    version++
+    return handOver()
   },
-  // JSON text: copying a string to the main process and on to the window costs next to nothing there
+  // JSON text, as it is on disk
   part: async (list: 'channels' | 'movies' | 'series', from: number, want: number) => {
     // a refresh finished while the window was still fetching the previous library: start over, don't mix them
     if (outgoing?.gen !== want) throw new Error('STALE')
-    return JSON.stringify(outgoing.lib[list].slice(from, from + PART))
+    try {
+      return await readPiece(dir, list, from)
+    } catch {
+      throw new Error('STALE') // the files were replaced by a refresh just now
+    }
   },
   epgGet: async () => {
     const text = await read('epg')
@@ -95,6 +116,7 @@ const ops: Record<string, (...args: never[]) => Promise<unknown>> = {
   },
   epgRefresh: async (s: Settings) => {
     const epg = await buildEpg((await loaded()) ?? emptyLibrary(), s, get, progress)
+    library = null // not kept in memory between uses (~400 MB for 500k titles): the next one reads it from its pieces again
     await write('epg', epgFileText(epg))
     return handOverEpg(epg)
   },
