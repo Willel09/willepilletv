@@ -1,9 +1,10 @@
 import { Search as SearchIcon, X } from 'lucide-react'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChannelTile, PosterCard } from '../components/Cards'
 import { Row } from '../components/Row'
 import { nowNext } from '../lib/epg'
-import { rank, words } from '../lib/search'
+import { rankAsync, words, type Ranked } from '../lib/search'
+import type { Channel, Movie, Show } from '../../../shared/types'
 import { api, openDetail, playChannel, useApp, useIndex } from '../store'
 
 const LIMIT = 60
@@ -27,7 +28,6 @@ export default function Search() {
   const idx = useIndex()
   const epg = useApp((s) => s.epg)
   const [q, setQ] = useState('')
-  const dq = useDeferredValue(q)
   const [past, setPast] = useState(recent)
   // what you opened a result for is worth remembering; typing alone isn't
   const remember = () => {
@@ -38,22 +38,37 @@ export default function Search() {
     keep(list)
   }
 
-  const results = useMemo(() => {
-    const terms = words(dq).split(' ').filter(Boolean)
-    if (!terms.length) return null
-    const run = (fuzzy: boolean) => ({
-      channels: rank(idx.channels, LIMIT, terms, idx.key, fuzzy),
-      movies: rank(idx.movies, LIMIT, terms, idx.key, fuzzy),
-      series: rank(idx.series, LIMIT, terms, idx.key, fuzzy),
-      fuzzy
-    })
-    // typos are only guessed at when little was found: guessing on 500k titles is slow, and exact hits are what's wanted
-    const exact = run(false)
-    const slow = api.device === 'tv' && idx.channels.length + idx.movies.length + idx.series.length > 200_000
-    return slow || exact.channels.total + exact.movies.total + exact.series.total >= 6 ? exact : run(true)
-  }, [dq, idx])
+  // Debounced 200 ms, and searched in slices (see rankAsync): typing never waits for a scan of the library, and a
+  // newer query drops the older one's work at once.
+  type Results = { channels: Ranked<Channel>; movies: Ranked<Movie>; series: Ranked<Show>; fuzzy: boolean }
+  const [results, setResults] = useState<Results | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const terms = words(q).split(' ').filter(Boolean)
+    if (!terms.length) return setResults(null), setBusy(false)
+    let stale = false
+    setBusy(true)
+    const timer = setTimeout(async () => {
+      const cancelled = () => stale
+      const run = async (fuzzy: boolean): Promise<Results | null> => {
+        const channels = await rankAsync(idx.channels, LIMIT, terms, idx.key, fuzzy, cancelled)
+        const movies = channels && (await rankAsync(idx.movies, LIMIT, terms, idx.key, fuzzy, cancelled))
+        const series = movies && (await rankAsync(idx.series, LIMIT, terms, idx.key, fuzzy, cancelled))
+        return series && { channels: channels!, movies: movies!, series, fuzzy }
+      }
+      // typos are only guessed at when little was found: guessing on 500k titles is slow, and exact hits are what's wanted
+      let r = await run(false)
+      const slow = api.device === 'tv' && idx.channels.length + idx.movies.length + idx.series.length > 200_000
+      if (r && !slow && r.channels.total + r.movies.total + r.series.total < 6) r = await run(true)
+      if (r && !stale) (setResults(r), setBusy(false))
+    }, 200)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [q, idx])
 
-  const none = results && !results.channels.total && !results.movies.total && !results.series.total
+  const none = results && !busy && !results.channels.total && !results.movies.total && !results.series.total
 
   return (
     <div className="h-full overflow-y-auto pt-[100px]">
@@ -90,8 +105,9 @@ export default function Search() {
             Search across {idx.channels.length.toLocaleString()} channels, {idx.movies.length.toLocaleString()} movies and {idx.series.length.toLocaleString()} series
           </p>
         )}
-        {none && <p className="mt-10 text-center text-[15px] text-fg/50">No results for “{dq}”</p>}
-        {results?.fuzzy && !none && <p className="mt-4 text-center text-[13px] text-fg/45">Close matches for “{dq}”</p>}
+        {busy && <p className="mt-4 text-center text-[13px] text-fg/45">Searching…</p>}
+        {none && <p className="mt-10 text-center text-[15px] text-fg/50">No results for “{q}”</p>}
+        {results?.fuzzy && !none && <p className="mt-4 text-center text-[13px] text-fg/45">Close matches for “{q}”</p>}
       </div>
       {results && (
         <div className="pb-16">

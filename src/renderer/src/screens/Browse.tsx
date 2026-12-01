@@ -1,5 +1,5 @@
 import { BookmarkCheck, Clapperboard, Heart, History, Library, List, Search, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import type { Movie, Show } from '../../../shared/types'
 import { PosterCard } from '../components/Cards'
 import { CategorySidebar } from '../components/CategorySidebar'
@@ -32,6 +32,7 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
   const group = useApp((s) => s.group[kind]) ?? ALL
   const [sort, setSort] = useState<Sort>('added')
   const [q, setQ] = useState('')
+  const dq = useDeferredValue(q) // typing is shown first, the filtering of a big category follows
   const all: (Movie | Show)[] = kind === 'movies' ? idx.movies : idx.series
   const groups = kind === 'movies' ? idx.movieGroups : idx.seriesGroups
   const itemKind = kind === 'movies' ? 'movie' : 'series'
@@ -62,14 +63,14 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
     else if (group === WATCH) list = watchlist.filter((f) => f.kind === itemKind)
     else if (group.startsWith(LIST)) list = customLists.find((l) => l.id === group.slice(LIST.length))?.items.filter((f) => f.kind === itemKind) ?? []
     else list = groups.find((g) => g.name === group)?.items ?? []
-    const terms = words(q).split(' ').filter(Boolean)
+    const terms = words(dq).split(' ').filter(Boolean)
     if (seen) list = list.filter((m) => !seen.has(m.id) && !(m as Movie).versions?.some((v) => seen.has(v.id)))
     if (terms.length) list = list.filter((it) => matchScore(idx.key(it), terms) !== null)
     if (group === RECENT) return list
     if (sort === 'added') return sorted(list, (a, b) => (b.added ?? 0) - (a.added ?? 0))
     if (sort === 'az') return sorted(list, (a, b) => collator.compare(a.name, b.name))
     return sorted(list, (a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-  }, [all, groups, favs, watchlist, customLists, group, sort, itemKind, q, idx, seen])
+  }, [all, groups, favs, watchlist, customLists, group, sort, itemKind, dq, idx, seen])
 
   if (!all.length)
     return (

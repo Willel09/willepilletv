@@ -89,3 +89,48 @@ export function rank<T extends { id: string; poster?: string; rating?: number }>
   }
   return { items: best.map((b) => b.x), total }
 }
+
+/** Gives the screen a turn: after this, input and painting have had their chance */
+export const yieldToUi = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+/**
+ * Same result as rank(), but in slices of about `budgetMs`, with a turn for the screen between them, so searching 500k titles
+ * never freezes the remote. Resolves null when `cancelled()` says the answer is no longer wanted (the query changed).
+ */
+export async function rankAsync<T extends { id: string; poster?: string; rating?: number }>(
+  list: T[],
+  n: number,
+  terms: string[],
+  keyOf: (x: T) => string,
+  fuzzy: boolean,
+  cancelled: () => boolean,
+  budgetMs = 8,
+  turn: () => Promise<void> = yieldToUi
+): Promise<Ranked<T> | null> {
+  const best: { x: T; s: number }[] = []
+  let total = 0
+  let i = 0
+  while (i < list.length) {
+    const until = performance.now() + budgetMs
+    // at least 256 titles per slice, so it always moves on; the clock is read once per 256 (reading it for each would cost more than matching)
+    do {
+      for (const stop = Math.min(list.length, i + 256); i < stop; ) {
+        const x = list[i++]
+        let s = matchScore(keyOf(x), terms, fuzzy)
+        if (s === null) continue
+        total++
+        s += (x.poster ? 0.4 : 0) + (x.rating ?? 0) * 0.03
+        if (best.length === n && s <= best[n - 1].s) continue
+        let j = best.length
+        while (j > 0 && best[j - 1].s < s) j--
+        best.splice(j, 0, { x, s })
+        if (best.length > n) best.pop()
+      }
+    } while (i < list.length && performance.now() < until)
+    if (i < list.length) {
+      await turn()
+      if (cancelled()) return null
+    }
+  }
+  return cancelled() ? null : { items: best.map((b) => b.x), total }
+}

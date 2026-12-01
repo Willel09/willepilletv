@@ -678,7 +678,8 @@ export function playPreviousChannel() {
 
 export function playChannel(channel: Channel, channels?: Channel[]) {
   // Max resolution (Settings): a channel named 8K/4K above the cap plays the provider's best lower version of it, if there is one
-  const cap = capHeight(get().settings.maxResolution)
+  // TVs also never get more than 4K: a 2021 TV's picture and decoder stop there, and 8K channels only stutter or crash it
+  const cap = capHeight(get().settings.maxResolution) || (api.device === 'tv' ? 2160 : 0)
   const wants = heightOf(channel.name)
   if (cap && wants > cap) {
     const alt = cappedSibling(channel, index().channels, cap)
@@ -788,13 +789,13 @@ export function index(): LibraryIndex {
   const merged = !!lib && isMerged(lib)
   const movies = merged ? keep(lib!.movies) : mergeMovies(keep(lib?.movies ?? []))
   const series = merged ? keep(lib!.series) : mergeMovies(keep(lib?.series ?? []))
-  let keys: Map<string, string> | null = null
+  // Search keys are made when a title is first matched, not for the whole library in one go: building 500k of them took
+  // seconds on a TV before the first search could even start. Later searches find them ready.
+  const keys = new Map<string, string>()
   const key = (x: { id: string; name: string }) => {
-    if (!keys) {
-      keys = new Map()
-      for (const list of [channels, movies, series] as { id: string; name: string }[][]) for (const y of list) keys.set(y.id, words(cleanName(y.name)))
-    }
-    return keys.get(x.id) ?? words(cleanName(x.name))
+    let k = keys.get(x.id)
+    if (k === undefined) keys.set(x.id, (k = words(cleanName(x.name))))
+    return k
   }
   // built when a screen first needs them: Home doesn't, and each is a pass over up to 400k titles
   let lg: Group<Channel>[] | undefined, mg: Group<Movie>[] | undefined, sg: Group<Show>[] | undefined, byId: Map<string, Channel> | undefined

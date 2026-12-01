@@ -8,7 +8,8 @@ import { Spinner } from '../components/ui'
 import { nowNext, useNow } from '../lib/epg'
 import { artUrl, cleanName, clock, duration } from '../lib/format'
 import { inIntro, introOf, recordSkip } from '../lib/intro'
-import { capHeight, heightLabel, siblingsOf } from '../lib/quality'
+import { capHeight, heightLabel, heightOf, siblingsOf } from '../lib/quality'
+import { playNote } from '../lib/session'
 import { addWatch } from '../lib/stats'
 import { sheetSpring, spring } from '../lib/motion'
 import type { CastDevice } from '../../../shared/types'
@@ -169,7 +170,13 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
   const off = tc?.at ?? 0
   // a downloaded copy plays from this PC; `url` stays what casting, VLC and the history use
   const playUrl = tc ? `${tc.base}/stream.mp4?src=${encodeURIComponent(tc.src)}&ss=${tc.at}${tc.hevc ? '&hevc=1' : ''}` : req.local ?? url
-  const engines = useMemo(() => pickEngines(playUrl, live, tv && settings.tvPlayer !== 'builtin'), [playUrl, live, settings.tvPlayer])
+  // A 2021 TV's MSE (what the built-in engines use) plays at most FHD, so a 4K/8K channel can only play in the TV's own player:
+  // trying the others after it fails would just stutter or take the app down
+  const uhdLive = tv && live && heightOf(req.title) >= 2160
+  const engines = useMemo(() => {
+    const e = pickEngines(playUrl, live, tv && settings.tvPlayer !== 'builtin')
+    return uhdLive ? e.filter((k) => k === 'avplay') : e
+  }, [playUrl, live, settings.tvPlayer, uhdLive])
 
   // casting: hand the stream to the TV (again after zapping) and keep the local video paused
   useEffect(() => {
@@ -293,6 +300,11 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
       const e = engine.current
       if (e) setTracks({ audio: e.audio(), subs: e.subs(), ca: e.currentAudio(), cs: e.currentSub() })
     }
+    if (!engines[engineIdx]) {
+      clearTimeout(stall)
+      setError(uhdLive ? "This channel is 4K or 8K, which a TV only plays in Samsung's own player, and that isn't available here. Install the latest Lumen.wgt, or pick the HD version of the channel." : 'No way to play this stream.')
+      return () => v.removeEventListener('playing', onPlaying)
+    }
     engine.current = createEngine(engines[engineIdx], v, playUrl, live, fail, syncTracks, capHeight(settings.maxResolution), settings.userAgent)
     return () => {
       done = true
@@ -310,6 +322,16 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
     document.documentElement.classList.add('avplay')
     return () => document.documentElement.classList.remove('avplay')
   }, [avActive])
+
+  // what is playing, for the crash note (lib/session.ts)
+  useEffect(() => {
+    playNote.engine = engines[engineIdx]
+    playNote.title = cleanName(req.title)
+    playNote.at = () => pos.current.t
+    return () => {
+      playNote.engine = playNote.title = playNote.at = undefined
+    }
+  }, [engines, engineIdx, req])
 
   const retry = () => {
     firstError.current = null

@@ -8,6 +8,7 @@ import { Toast } from './components/Toast'
 import { cleanName, clock } from './lib/format'
 import { initSpatialNav } from './lib/nav'
 import { remindersSupported, takeDue } from './lib/reminders'
+import { startSessionNote } from './lib/session'
 import { initTvKeys } from './lib/tv'
 import { initTvInputs } from './lib/tvinput'
 import { spring } from './lib/motion'
@@ -78,6 +79,16 @@ export default function App() {
   }, [full])
   const hide = covered ? { visibility: 'hidden' as const } : undefined
   const tvAway = covered && api.device === 'tv'
+
+  // an app the TV killed leaves no error: this note tells the next start what it was doing (see lib/session.ts)
+  useEffect(
+    () =>
+      startSessionNote(api.version, () => {
+        const s = useApp.getState()
+        return { tab: s.tab, items: s.library ? s.library.channels.length + s.library.movies.length + s.library.series.length : 0 }
+      }),
+    []
+  )
 
   // a cast that ended by itself (the TV was switched off, the stream kept failing): say so instead of showing a dead cast screen
   useEffect(() => api.cast?.onEnded((why) => (setCastTo(null), toast(why))), [])

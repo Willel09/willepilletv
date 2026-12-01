@@ -52,3 +52,26 @@ test('rank returns the best first and counts all matches', () => {
   assert.equal(r.total, 3)
   assert.deepEqual(r.items.map((x) => x.id), ['2', '3'])
 })
+
+import { rankAsync } from './search.ts'
+
+test('rankAsync gives the same answer as rank, in several slices, and the screen gets turns in between', async () => {
+  const names = ['The Matrix', 'Matrix Reloaded', 'Spider-Man', 'Midnight Run', 'Matrix Revolutions', 'Heat', 'Matrix']
+  const list = Array.from({ length: 2000 }, (_, i) => ({ id: String(i), name: `${names[i % names.length]} ${i}`, poster: i % 3 ? 'p' : undefined, rating: i % 10 }))
+  const keyOf = (x: { name: string }) => words(x.name)
+  const terms = ['matrix']
+  let turns = 0
+  const got = await rankAsync(list, 10, terms, keyOf, false, () => false, 0, async () => void turns++) // budget 0: a slice per 256 titles
+  const want = rank(list, 10, terms, keyOf, false)
+  assert.deepEqual(got!.items.map((x) => x.id), want.items.map((x) => x.id))
+  assert.equal(got!.total, want.total)
+  assert.ok(turns >= 5, `only ${turns} turns`)
+})
+
+test('rankAsync stops and answers null when the query has changed', async () => {
+  const list = Array.from({ length: 5000 }, (_, i) => ({ id: String(i), name: `Matrix ${i}` }))
+  let calls = 0
+  const got = await rankAsync(list, 10, ['matrix'], (x) => words(x.name), false, () => ++calls > 3, 0, async () => {})
+  assert.equal(got, null)
+  assert.ok(calls < 10, 'it kept going after being cancelled')
+})

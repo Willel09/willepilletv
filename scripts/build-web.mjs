@@ -35,41 +35,9 @@ html = html
   .replace('<title>Lumen</title>', '<title>Lumen</title>\n    <link rel="manifest" href="./app.webmanifest" />\n    <meta name="theme-color" content="#0b0b0d" />\n    <link rel="apple-touch-icon" href="./icon.png" />')
 writeFileSync(join(OUT, 'index.html'), html)
 writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest))
-writeFileSync(
-  join(OUT, 'boot.js'),
-  `// Lumen boot loader: run the newest build. Falls back to the bundled copy when offline.
-(function () {
-  var LOCAL = ${JSON.stringify(manifest)};
-  var REMOTE = ${JSON.stringify(UPDATE_URL)};
-  function newer(a, b) {
-    var x = a.split('.'), y = b.split('.');
-    for (var i = 0; i < 3; i++) if ((+x[i] || 0) !== (+y[i] || 0)) return (+x[i] || 0) > (+y[i] || 0);
-    return false;
-  }
-  var started = false;
-  function start(base, m) {
-    if (started) return;
-    started = true;
-    window.__LUMEN_BOOT__ = { manifestUrl: REMOTE + 'manifest.json', running: m.version, base: base };
-    var l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = base + m.css;
-    document.head.appendChild(l);
-    var s = document.createElement('script');
-    // classic script (IIFE bundle): type=module is blocked on file:// TV apps
-    s.src = base + m.js;
-    s.onerror = function () { if (base !== './') { started = false; start('./', LOCAL); } };
-    document.body.appendChild(s);
-  }
-  // The web app itself is served from REMOTE: nothing to check
-  if (location.href.indexOf(REMOTE) === 0 || !window.fetch) return start('./', LOCAL);
-  setTimeout(function () { start('./', LOCAL); }, 4000);
-  fetch(REMOTE + 'manifest.json?t=' + Date.now(), { cache: 'no-store' })
-    .then(function (r) { return r.json(); })
-    .then(function (m) { start(newer(m.version, LOCAL.version) ? REMOTE : './', newer(m.version, LOCAL.version) ? m : LOCAL); })
-    .catch(function () { start('./', LOCAL); });
-})();
-`
-)
+const boot = readFileSync('tools/boot.js', 'utf8').replace('__LOCAL__', JSON.stringify(manifest)).replace('__REMOTE__', JSON.stringify(UPDATE_URL))
+if (/__LOCAL__|__REMOTE__/.test(boot)) throw new Error('boot.js still has an unfilled placeholder')
+writeFileSync(join(OUT, 'boot.js'), boot)
 copyFileSync('build/icon.png', join(OUT, 'icon.png'))
 writeFileSync(
   join(OUT, 'app.webmanifest'),
