@@ -146,6 +146,8 @@ export interface Epg {
   programmes: Record<string, Programme[]>
   updatedAt: number
   errors: string[]
+  /** Windows: `programmes` is left empty and fetched with IptvApi.epgPart; the number of pieces and which hand-over they belong to */
+  parts?: { groups: number; gen: number }
 }
 
 export interface MediaInfo {
@@ -340,7 +342,10 @@ export interface IptvApi {
   /** Windows: items [from, from + n) of a list of the library last returned by getLibrary/refreshLibrary */
   /** Stops a library refresh that's running; the library stays as it was */
   cancelRefresh?(): void
-  libraryPart?(list: 'channels' | 'movies' | 'series', from: number, gen: number): Promise<unknown[]>
+  /** JSON text of the items (a string crosses the preload bridge as it is; an array of objects is copied item by item) */
+  libraryPart?(list: 'channels' | 'movies' | 'series', from: number, gen: number): Promise<string>
+  /** Windows: piece i of the guide last returned by getEpg/refreshEpg, as JSON text of [channel ids, programmes] groups */
+  epgPart?(i: number, gen: number): Promise<string>
   getEpg(): Promise<Epg | null>
   refreshEpg(): Promise<Epg>
   mediaInfo(sourceId: string, kind: 'movie' | 'series', id: number): Promise<MediaInfo>

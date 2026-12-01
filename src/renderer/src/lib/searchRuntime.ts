@@ -31,18 +31,19 @@ export function prepareSearch(idx: LibraryIndex, budgetMs = 10, turn: () => Prom
   const b = createIndexBuilder(total)
   void (async () => {
     let g = 0
+    let until = performance.now() + budgetMs
     for (const list of lists) {
       for (let i = 0; i < list.length; ) {
-        const until = performance.now() + budgetMs
-        for (const stop = Math.min(list.length, i + 256); i < stop; i++) b.add(g++, words(cleanName(list[i].name)))
-        if (performance.now() >= until || i < list.length) {
+        for (const stop = Math.min(list.length, i + 64); i < stop; i++) b.add(g++, words(cleanName(list[i].name)))
+        if (performance.now() >= until) {
           // a film that plays gets the processor to itself
           while (useApp.getState().player && !useApp.getState().playerMini) await new Promise((r) => setTimeout(r, 2000))
-          if (performance.now() >= until) await turn()
+          await turn()
+          until = performance.now() + budgetMs
         }
       }
     }
-    s.ix = b.finish()
+    s.ix = await b.finishAsync(turn)
     s.building = false
   })()
 }

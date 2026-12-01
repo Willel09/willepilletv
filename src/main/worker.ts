@@ -46,10 +46,10 @@ const handOver = (lib: Library | null): Library | null => {
   return { ...lib, channels: [], movies: [], series: [], parts: { channels: lib.channels.length, movies: lib.movies.length, series: lib.series.length, gen } }
 }
 /** The guide, handed to the window in pieces of at most EPG_PIECE programmes (1M programmes as one message was a 110 MB JSON.parse in the window) */
-let epgOut: { pieces: string[]; gen: number } | null = null
+let epgOut: { pieces: string[]; gen: number; served: number } | null = null
 const handOverEpg = (epg: Epg) => {
   const pieces = splitGroups(groupEpg(epg.programmes), EPG_PIECE).map((p) => JSON.stringify(p))
-  epgOut = { pieces, gen: ++gens }
+  epgOut = { pieces, gen: ++gens, served: 0 }
   return JSON.stringify({ updatedAt: epg.updatedAt, errors: epg.errors, parts: { groups: pieces.length, gen: epgOut.gen } })
 }
 /** The file keeps channels that share a guide once (see shared/core/epgpieces.ts); files of older versions have one list per channel */
@@ -102,7 +102,8 @@ const ops: Record<string, (...args: never[]) => Promise<unknown>> = {
     // a refresh finished while the window was still fetching the previous guide: start over, don't mix them
     if (epgOut?.gen !== want || !epgOut.pieces[i]) throw new Error('STALE')
     const text = epgOut.pieces[i]
-    if (i === epgOut.pieces.length - 1) epgOut = null // the window has them all: no need to keep 100 MB of text here
+    // (pieces are asked for a few at a time, not necessarily in order)
+    if (++epgOut.served === epgOut.pieces.length) epgOut = null // the window has them all: no need to keep 100 MB of text here
     return text
   }
 }

@@ -52,7 +52,7 @@ export async function mergeMoviesInSteps<T extends Title>(items: T[], pause = ()
   let last = performance.now()
   while (!r.done) {
     onProgress?.(r.value)
-    // a pause (a timer: at least a few ms on a TV) only once ~10 ms of work have piled up, not after every 1,000 titles
+    // a pause (a timer: at least a few ms on a TV) only once ~10 ms of work have piled up, not after every 250 titles
     if (performance.now() - last > 10) {
       await pause()
       last = performance.now()
@@ -62,13 +62,13 @@ export async function mergeMoviesInSteps<T extends Title>(items: T[], pause = ()
   return r.value
 }
 
-/** Yields how far it is (0-1) every 1,000 titles */
+/** Yields how far it is (0-1) every 250 titles */
 function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
   // 1. title keys, and which TMDB id each title key belongs to (so copies without the id join those with it)
   const keys: string[] = new Array(items.length)
   const idOf = new Map<string, number | 0>() // 0 = two different films share the title: don't guess
   for (let i = 0; i < items.length; i++) {
-    if (i % 1000 === 999) yield (i / items.length) * 0.6
+    if (i % 250 === 249) yield (i / items.length) * 0.6
     const k = (keys[i] = titleKey(items[i].name))
     const t = items[i].tmdb
     if (k && t) idOf.set(k, idOf.has(k) && idOf.get(k) !== t ? 0 : t)
@@ -77,7 +77,7 @@ function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
   const byKey = new Map<string, T[]>()
   const out: T[][] = []
   for (let i = 0; i < items.length; i++) {
-    if (i % 1000 === 999) yield 0.6 + (i / items.length) * 0.2
+    if (i % 250 === 249) yield 0.6 + (i / items.length) * 0.2
     const m = items[i]
     const t = m.tmdb || idOf.get(keys[i])
     // M3U series carry their episodes inside: merged, the other copies' episodes would be out of reach
@@ -92,7 +92,7 @@ function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
   }
   const result: T[] = []
   for (let i = 0; i < out.length; i++) {
-    if (i % 1000 === 999) yield 0.8 + (i / out.length) * 0.2
+    if (i % 250 === 249) yield 0.8 + (i / out.length) * 0.2
     const list = out[i]
     if (list.length === 1) {
       result.push(list[0])

@@ -125,7 +125,7 @@ function ChannelInfo({ channel, channels }: { channel?: Channel; channels: Chann
           {now ? (
             <div className="mt-5">
               <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-red-400">
-                <span className="size-1.5 animate-pulse rounded-full bg-red-500" /> Now
+                <span className="size-1.5 rounded-full bg-red-500" /> Now
               </div>
               <div className="mt-1.5 text-[16px] font-semibold tracking-[-0.01em]">{now.title}</div>
               <div className="mt-2 flex items-center gap-3 text-[12px] tabular-nums text-fg/50">

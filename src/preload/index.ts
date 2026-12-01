@@ -7,18 +7,11 @@ const on = <T>(channel: string, cb: (v: T) => void) => {
   return () => void ipcRenderer.removeListener(channel, fn)
 }
 
-/** The guide arrives as a small head and pieces of at most 20 000 programmes (see worker.ts), so the window keeps answering meanwhile */
-async function epgFrom(head: string | null, retry = true): Promise<Epg | null> {
-  if (!head) return null
+/** The guide arrives as a small head and pieces of at most 20 000 programmes (see worker.ts); the window fetches the pieces */
+const epgHead = (text: string | null): Epg | null => {
   try {
-    const { parts, ...rest } = JSON.parse(head) as Omit<Epg, 'programmes'> & { parts: { groups: number; gen: number } }
-    const programmes: Epg['programmes'] = {}
-    for (let i = 0; i < parts.groups; i++)
-      for (const [ids, list] of JSON.parse(await ipcRenderer.invoke('epg:part', i, parts.gen)) as [string[], Epg['programmes'][string]][]) for (const id of ids) programmes[id] = list
-    return { ...rest, programmes }
-  } catch (e) {
-    // a newer guide replaced this one mid-transfer: fetch that one instead
-    if (retry && /STALE/.test((e as Error).message)) return epgFrom(await ipcRenderer.invoke('epg:get'), false)
+    return text ? { programmes: {}, ...JSON.parse(text) } : null
+  } catch {
     return null
   }
 }
@@ -31,15 +24,12 @@ const api: IptvApi = {
   setStore: (key, value) => ipcRenderer.invoke('store:set', key, value),
   getLibrary: () => ipcRenderer.invoke('library:get'),
   refreshLibrary: () => ipcRenderer.invoke('library:refresh'),
-  // JSON text from the worker (see worker.ts); parsed here, in the window's process
   cancelRefresh: () => ipcRenderer.send('library:cancel'),
-  libraryPart: async (list, from, gen) => JSON.parse(await ipcRenderer.invoke('library:part', list, from, gen)),
-  getEpg: async () => epgFrom(await ipcRenderer.invoke('epg:get')),
-  refreshEpg: async () => {
-    const epg = await epgFrom(await ipcRenderer.invoke('epg:refresh'))
-    if (!epg) throw new Error('The TV guide could not be read back')
-    return epg
-  },
+  // text stays text up to the page: objects returned over the bridge are copied item by item (2-3 s for a 1M-programme guide)
+  libraryPart: (list, from, gen) => ipcRenderer.invoke('library:part', list, from, gen),
+  getEpg: async () => epgHead(await ipcRenderer.invoke('epg:get')),
+  refreshEpg: async () => epgHead(await ipcRenderer.invoke('epg:refresh')) ?? Promise.reject(new Error('The TV guide could not be read back')),
+  epgPart: (i, gen) => ipcRenderer.invoke('epg:part', i, gen),
   mediaInfo: (sourceId, kind, id) => ipcRenderer.invoke('media:info', sourceId, kind, id),
   pickPlaylistFile: () => ipcRenderer.invoke('dialog:playlist'),
   readPlaylistFile: (path) => ipcRenderer.invoke('file:read', path),

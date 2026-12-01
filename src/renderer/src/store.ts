@@ -274,7 +274,7 @@ export async function boot() {
   }, 30 * 60_000)
   // the guide is read after the library, not with it: the library puts Home on screen, the guide only fills in "on now"
   // (read together, a million programmes made the first screen come later)
-  const epg = await api.getEpg().catch(() => null)
+  const epg = await api.getEpg().then(wholeEpg).catch(() => null)
   if (epg && !get().epg) (set({ epg }), shareTitles(Object.values(epg.programmes)))
   if (!s.sources.length) return
   const empty = !library || !(library.channels.length || library.movies.length || library.series.length)
@@ -295,12 +295,31 @@ async function whole(lib: Library | null): Promise<Library | null> {
     throw e
   }
 }
+/** Windows hands the guide over in pieces too (see epg:part): a million programmes as one message froze the window for a second or more */
+async function wholeEpg(epg: Epg | null, retry = true): Promise<Epg | null> {
+  if (!epg?.parts || !api.epgPart) return epg
+  const { groups, gen } = epg.parts
+  try {
+    const programmes: Epg['programmes'] = {}
+    // four pieces on their way at a time: one after the other, the round trips (worker, main process, window) were a good part of the time
+    for (let i = 0; i < groups; i += 4) {
+      const texts = await Promise.all(Array.from({ length: Math.min(4, groups - i) }, (_, k) => api.epgPart!(i + k, gen)))
+      for (const text of texts) for (const [ids, list] of JSON.parse(text) as [string[], Epg['programmes'][string]][]) for (const id of ids) programmes[id] = list
+    }
+    const { parts: _parts, ...rest } = epg
+    return { ...rest, programmes }
+  } catch (e) {
+    // a newer guide replaced this one mid-transfer (a refresh finished): fetch that one instead
+    if (retry && /STALE/.test((e as Error).message)) return wholeEpg(await api.getEpg(), false)
+    throw e
+  }
+}
 async function pieces(lib: Library) {
   const parts = lib.parts!
   for (const k of ['channels', 'movies', 'series'] as const) {
     const all: unknown[] = []
     while (all.length < parts[k]) {
-      const part = await api.libraryPart!(k, all.length, parts.gen)
+      const part = JSON.parse(await api.libraryPart!(k, all.length, parts.gen)) as unknown[]
       if (!part.length) break
       for (const x of part) all.push(x)
     }
@@ -331,7 +350,7 @@ export const refreshLibrary = serial(async () => {
 /** one guide download at a time: the periodic refresh and a library refresh can ask at once */
 export const refreshEpg = serial(async () => {
   try {
-    const epg = await api.refreshEpg()
+    const epg = (await wholeEpg(await api.refreshEpg()))!
     set({ epg })
     shareTitles(Object.values(epg.programmes))
     if (epg.errors.length) toast(epg.errors[0])

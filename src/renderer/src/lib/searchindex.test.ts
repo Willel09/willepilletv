@@ -42,3 +42,19 @@ test('it agrees with scanning, on a larger generated library', () => {
     assert.deepEqual(lookup(ix, q, 1e9).sort((a, b) => a - b), want, q.join(' '))
   }
 })
+
+test('finishAsync builds the same index as finish, giving the screen turns in between', async () => {
+  const names = Array.from({ length: 5000 }, (_, i) => `alpha${i % 37} beta${i % 11} film ${i}`)
+  const make = () => {
+    const b = createIndexBuilder(names.length)
+    names.forEach((n, i) => b.add(i, n))
+    return b
+  }
+  const a = make().finish()
+  let turns = 0
+  const b = await make().finishAsync(() => (turns++, Promise.resolve()), -1) // budget -1: a turn at every step
+  assert.deepEqual(b.tokens, a.tokens)
+  assert.deepEqual([...b.start], [...a.start])
+  assert.deepEqual([...b.items], [...a.items])
+  assert.ok(turns > 0)
+})

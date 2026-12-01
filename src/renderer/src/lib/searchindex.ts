@@ -48,19 +48,47 @@ export function createIndexBuilder(size: number) {
         from = p + 1
       }
     },
+    /** Sorts everything into the index. The two passes over millions of entries are done in steps (`finishAsync` gives the screen a turn
+        in between: in one go it was a pause of 0.5 s on a TV with 500k titles). */
     finish(): SearchIndex {
-      const tokens = [...ids.keys()]
-      const rankOf = new Int32Array(tokens.length) // id -> position in sorted order
-      const order = tokens.map((_, i) => i).sort((a, b) => (tokens[a] < tokens[b] ? -1 : tokens[a] > tokens[b] ? 1 : 0))
-      order.forEach((id, r) => (rankOf[id] = r))
-      const start = new Int32Array(tokens.length + 1)
-      for (let k = 0; k < n; k++) start[rankOf[word[k]] + 1]++
-      for (let r = 0; r < tokens.length; r++) start[r + 1] += start[r]
-      const fill = start.slice(0, tokens.length)
-      const items = new Int32Array(n)
-      for (let k = 0; k < n; k++) items[fill[rankOf[word[k]]]++] = item[k]
-      return { size, tokens: order.map((id) => tokens[id]), start, items }
+      const steps = finishSteps()
+      let r = steps.next()
+      while (!r.done) r = steps.next()
+      return r.value
+    },
+    async finishAsync(turn: () => Promise<void>, budgetMs = 8): Promise<SearchIndex> {
+      const steps = finishSteps()
+      let r = steps.next()
+      let last = performance.now()
+      while (!r.done) {
+        if (performance.now() - last > budgetMs) (await turn(), (last = performance.now()))
+        r = steps.next()
+      }
+      return r.value
     }
+  }
+
+  function* finishSteps(): Generator<void, SearchIndex> {
+    const STEP = 50_000
+    const tokens = [...ids.keys()]
+    const rankOf = new Int32Array(tokens.length) // id -> position in sorted order
+    const order = tokens.map((_, i) => i).sort((a, b) => (tokens[a] < tokens[b] ? -1 : tokens[a] > tokens[b] ? 1 : 0))
+    yield
+    order.forEach((id, r) => (rankOf[id] = r))
+    yield
+    const start = new Int32Array(tokens.length + 1)
+    for (let k = 0; k < n; k++) {
+      start[rankOf[word[k]] + 1]++
+      if (k % STEP === STEP - 1) yield
+    }
+    for (let r = 0; r < tokens.length; r++) start[r + 1] += start[r]
+    const fill = start.slice(0, tokens.length)
+    const items = new Int32Array(n)
+    for (let k = 0; k < n; k++) {
+      items[fill[rankOf[word[k]]]++] = item[k]
+      if (k % STEP === STEP - 1) yield
+    }
+    return { size, tokens: order.map((id) => tokens[id]), start, items }
   }
 }
 

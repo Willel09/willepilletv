@@ -196,18 +196,18 @@ You need **Node.js 22 LTS** from <https://nodejs.org>.
 
 ## Performance goals and what was measured
 
-Goals for TV and Windows, and where they stand (production build in headless Chromium on a development machine, a synthetic provider with 500,000 titles; "TV-like" = the CPU slowed down 4–6×, no blurs, as on a Samsung TV). The scripts are not part of the repository. A real TV is slower and has its own memory limit: treat these as relative numbers, not guarantees.
+Goals for TV and Windows, and where they stand. Measured with the production build in Chromium on a development machine (the Windows app itself, with its worker and IPC, ran under a virtual display), a synthetic provider with 500,000 titles. "TV-like" = the CPU slowed down 4–6×, no blurs, as on a Samsung TV. There is no graphics card in that setup and no real TV: treat these as relative numbers, not guarantees. The scripts are not part of the repository.
 
 | Goal | Result |
 |---|---|
-| Library of 500,000+ titles | works: stored in pieces, read back in 25 steps; ~180 MB heap with all of it in memory |
-| TV guide of 1,000,000+ programmes | works: stored in pieces of 20,000 programmes (a single value of 1M was 150 MB, over IndexedDB's limit, so it was never cached); channels that share a guide are stored once; read in the background after the first screen; Windows hands it over in pieces too (worst step in the window: ~10 ms instead of one 400–500 ms parse) |
-| Start with cache under 1 s | Home appears from the saved rows in **~160–280 ms** with 500k titles (~1.1 s with the CPU slowed 6×); the very first start, without saved rows, still needs the library read (~1.4 s) |
+| Library of 500,000+ titles | works on all platforms: stored in pieces, ~180 MB heap with all of it in memory |
+| TV guide of 1,000,000+ programmes | works: stored in pieces of 20,000 programmes (one value of 1M was 150 MB, over IndexedDB's limit, so it was never cached); channels that share a guide are stored once. **Windows app (500k titles + 1M programmes): the guide is in use ~2.8 s after start (7+ s before), 2.5M programmes ~6.3 s (before: never loaded).** Pieces cross the preload bridge as text: objects returned over it are copied item by item, which alone took ~2.5 s |
+| Start with cache under 1 s | Home appears from the rows saved last session: **~160–280 ms** in the browser build, **~365 ms in the Windows app** with 500k titles and a 1M-programme guide (~1.1 s with the CPU slowed 6×). Not met: the first start after an update, a new profile or a cleared browser has no saved rows and needs the whole library read first: ~1.4–1.7 s in the browser build, ~1.9 s in the Windows app (reading 500k objects back from disk is ~0.4–0.5 s of that, rows ~0.2 s) |
 | Category change with cache under 100 ms | ~90 ms in the benchmark (of which ~35 ms is two display frames); the script part is ~40 ms, the rest is the browser drawing |
-| Local search under 100 ms | ~60 ms for 500k titles from an index built in the background; typing never blocks (slices of ~8 ms) |
-| Scrolling at 60 FPS | measured with a 100k library and 1M programmes: Home, Movies, Live and the TV Guide stay at 60 FPS in TV mode, also with the CPU slowed 4×. On the PC, headless software drawing (no graphics card) gives 55 FPS on Home and ~25 FPS on the Live list because of the blurred panels; with a graphics card this is not expected, but it has not been measured |
+| Local search under 100 ms | ~65 ms for 500k titles from an index built in the background; typing never blocks (slices of ~8 ms) |
+| Scrolling at 60 FPS | with a 100k library and 1M programmes: Home, Movies, Live and the TV Guide stay at 60 FPS in TV mode, also with the CPU slowed 4×. On the PC without a graphics card: Movies, Live and TV Guide 60 FPS with the blurred panels, Home 56 FPS (script work during scrolling is ~1%, the rest is the software drawing). The Live list was at 25 FPS until an endless pulsing dot in the blurred side panel was removed: any endless animation inside a blurred panel repaints the whole blur every frame |
 | 0 provider calls when moving around the app | measured: switching screens and categories makes none (only poster images), opening the same title again makes none (details are remembered for an hour), and a start with a fresh library makes none besides the update check |
-| Sync does not block | library refresh at 500k titles runs in the background: ~4 s on the PC (frames stay at 60 FPS except one ~110 ms hitch when the new library is put in place), ~33 s with the CPU slowed 4× (95th percentile frame 33 ms; two ~480 ms hitches). The Windows app builds the library in a worker |
+| Sync does not block | library refresh at 500k titles runs in the background: ~4–6 s on the PC with no frame over 70 ms; ~33 s with the CPU slowed 4×, 99% of frames under 50 ms and three pauses over 150 ms (the longest ~0.5 s; there were 134 such pauses before). Parsing, merging, matching the guide and the search index all work in ~10 ms slices. The Windows app builds the library in a worker |
 
 ## Project structure
 
