@@ -15,7 +15,7 @@ import { sheetSpring, softSpring, spring } from '../lib/motion'
 import { useRatings } from '../lib/ratings'
 import { markSeen } from '../lib/seen'
 import { useSimilar, useTrailer } from '../lib/tmdb'
-import { api, closeDetail, listsOf, setTab, startDownloads, historyFor, historyOfTitle, inWatchlist, index, isFavorite, openDetail, openPerson, playEpisode, playMovie, removeHistory, resumable, urlOf, setAmbient, toast, toggleFavorite, toggleWatchlist, useApp } from '../store'
+import { api, closeDetail, mediaInfo, listsOf, setTab, startDownloads, historyFor, historyOfTitle, inWatchlist, index, isFavorite, openDetail, openPerson, playEpisode, playMovie, removeHistory, resumable, urlOf, setAmbient, toast, toggleFavorite, toggleWatchlist, useApp } from '../store'
 
 function Score({ label, short, value, className, title }: { label: string; short?: string; value: string; className: string; title?: string }) {
   return (
@@ -136,8 +136,7 @@ export default function Detail({ item }: { item: Movie | Show }) {
     if (!xtId) return
     let live = true
     setLoading(true)
-    api
-      .mediaInfo(picked?.sourceId ?? item.sourceId, item.kind, xtId)
+    mediaInfo(picked?.sourceId ?? item.sourceId, item.kind, xtId)
       .then((i) => live && setInfo(i))
       .catch((e) => toast(`Couldn't load details: ${e.message}`))
       .finally(() => setLoading(false))

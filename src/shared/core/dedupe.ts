@@ -45,25 +45,30 @@ export function mergeMovies<T extends Title>(items: T[]): T[] {
   return r.value
 }
 
-/** Same, with a break for the UI every 5,000 titles: merging 400k in one go freezes a TV for seconds */
+/** Same, with a break for the UI about every 10 ms: merging 400k in one go freezes a TV for seconds */
 export async function mergeMoviesInSteps<T extends Title>(items: T[], pause = () => new Promise<void>((r) => setTimeout(r, 0)), onProgress?: (done: number) => void): Promise<T[]> {
   const steps = mergeSteps(items)
   let r = steps.next()
+  let last = performance.now()
   while (!r.done) {
     onProgress?.(r.value)
-    await pause()
+    // a pause (a timer: at least a few ms on a TV) only once ~10 ms of work have piled up, not after every 1,000 titles
+    if (performance.now() - last > 10) {
+      await pause()
+      last = performance.now()
+    }
     r = steps.next()
   }
   return r.value
 }
 
-/** Yields how far it is (0-1) every 5,000 titles */
+/** Yields how far it is (0-1) every 1,000 titles */
 function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
   // 1. title keys, and which TMDB id each title key belongs to (so copies without the id join those with it)
   const keys: string[] = new Array(items.length)
   const idOf = new Map<string, number | 0>() // 0 = two different films share the title: don't guess
   for (let i = 0; i < items.length; i++) {
-    if (i % 5000 === 4999) yield (i / items.length) * 0.6
+    if (i % 1000 === 999) yield (i / items.length) * 0.6
     const k = (keys[i] = titleKey(items[i].name))
     const t = items[i].tmdb
     if (k && t) idOf.set(k, idOf.has(k) && idOf.get(k) !== t ? 0 : t)
@@ -72,7 +77,7 @@ function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
   const byKey = new Map<string, T[]>()
   const out: T[][] = []
   for (let i = 0; i < items.length; i++) {
-    if (i % 5000 === 4999) yield 0.6 + (i / items.length) * 0.2
+    if (i % 1000 === 999) yield 0.6 + (i / items.length) * 0.2
     const m = items[i]
     const t = m.tmdb || idOf.get(keys[i])
     // M3U series carry their episodes inside: merged, the other copies' episodes would be out of reach
@@ -87,7 +92,7 @@ function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
   }
   const result: T[] = []
   for (let i = 0; i < out.length; i++) {
-    if (i % 5000 === 4999) yield 0.8 + (i / out.length) * 0.2
+    if (i % 1000 === 999) yield 0.8 + (i / out.length) * 0.2
     const list = out[i]
     if (list.length === 1) {
       result.push(list[0])

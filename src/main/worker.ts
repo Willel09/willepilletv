@@ -4,8 +4,9 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Library, Settings, Source } from '../shared/types'
+import type { Epg, Library, Settings, Source } from '../shared/types'
 import { buildEpg, buildLibrary, emptyLibrary, isMerged, mergeLibrary } from '../shared/core/library'
+import { EPG_PIECE, groupEpg, groupsOfStored, splitGroups, type EpgGroup, type StoredEpg } from '../shared/core/epgpieces'
 import { gunzipSync } from 'node:zlib'
 
 const dir: string = workerData.dir
@@ -44,6 +45,22 @@ const handOver = (lib: Library | null): Library | null => {
   const { gen } = outgoing
   return { ...lib, channels: [], movies: [], series: [], parts: { channels: lib.channels.length, movies: lib.movies.length, series: lib.series.length, gen } }
 }
+/** The guide, handed to the window in pieces of at most EPG_PIECE programmes (1M programmes as one message was a 110 MB JSON.parse in the window) */
+let epgOut: { pieces: string[]; gen: number } | null = null
+const handOverEpg = (epg: Epg) => {
+  const pieces = splitGroups(groupEpg(epg.programmes), EPG_PIECE).map((p) => JSON.stringify(p))
+  epgOut = { pieces, gen: ++gens }
+  return JSON.stringify({ updatedAt: epg.updatedAt, errors: epg.errors, parts: { groups: pieces.length, gen: epgOut.gen } })
+}
+/** The file keeps channels that share a guide once (see shared/core/epgpieces.ts); files of older versions have one list per channel */
+const epgFileText = (epg: Epg) => JSON.stringify({ updatedAt: epg.updatedAt, errors: epg.errors, groups: groupEpg(epg.programmes) })
+const epgFromFile = (text: string): Epg => {
+  const e = JSON.parse(text) as StoredEpg & { groups?: EpgGroup[] }
+  const programmes: Epg['programmes'] = {}
+  if (e.groups) for (const [ids, list] of groupsOfStored(e.groups)) for (const id of ids) programmes[id] = list
+  else Object.assign(programmes, e.programmes)
+  return { programmes, updatedAt: e.updatedAt, errors: e.errors }
+}
 const progress = (m: string) => parentPort!.postMessage({ progress: m })
 // downloads are done by the main process (Chromium's network stack); text is decoded here
 let rseq = 0
@@ -68,10 +85,24 @@ const ops: Record<string, (...args: never[]) => Promise<unknown>> = {
     if (outgoing?.gen !== want) throw new Error('STALE')
     return JSON.stringify(outgoing.lib[list].slice(from, from + PART))
   },
-  epgGet: () => read('epg'),
+  epgGet: async () => {
+    const text = await read('epg')
+    try {
+      return text ? handOverEpg(epgFromFile(text)) : null
+    } catch {
+      return null
+    }
+  },
   epgRefresh: async (s: Settings) => {
-    const text = JSON.stringify(await buildEpg((await loaded()) ?? emptyLibrary(), s, get, progress))
-    await write('epg', text)
+    const epg = await buildEpg((await loaded()) ?? emptyLibrary(), s, get, progress)
+    await write('epg', epgFileText(epg))
+    return handOverEpg(epg)
+  },
+  epgPart: async (i: number, want: number) => {
+    // a refresh finished while the window was still fetching the previous guide: start over, don't mix them
+    if (epgOut?.gen !== want || !epgOut.pieces[i]) throw new Error('STALE')
+    const text = epgOut.pieces[i]
+    if (i === epgOut.pieces.length - 1) epgOut = null // the window has them all: no need to keep 100 MB of text here
     return text
   }
 }

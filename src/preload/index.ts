@@ -1,10 +1,26 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { IptvApi } from '../shared/types'
+import type { Epg, IptvApi } from '../shared/types'
 
 const on = <T>(channel: string, cb: (v: T) => void) => {
   const fn = (_e: unknown, v: T) => cb(v)
   ipcRenderer.on(channel, fn)
   return () => void ipcRenderer.removeListener(channel, fn)
+}
+
+/** The guide arrives as a small head and pieces of at most 20 000 programmes (see worker.ts), so the window keeps answering meanwhile */
+async function epgFrom(head: string | null, retry = true): Promise<Epg | null> {
+  if (!head) return null
+  try {
+    const { parts, ...rest } = JSON.parse(head) as Omit<Epg, 'programmes'> & { parts: { groups: number; gen: number } }
+    const programmes: Epg['programmes'] = {}
+    for (let i = 0; i < parts.groups; i++)
+      for (const [ids, list] of JSON.parse(await ipcRenderer.invoke('epg:part', i, parts.gen)) as [string[], Epg['programmes'][string]][]) for (const id of ids) programmes[id] = list
+    return { ...rest, programmes }
+  } catch (e) {
+    // a newer guide replaced this one mid-transfer: fetch that one instead
+    if (retry && /STALE/.test((e as Error).message)) return epgFrom(await ipcRenderer.invoke('epg:get'), false)
+    return null
+  }
 }
 
 const api: IptvApi = {
@@ -18,15 +34,12 @@ const api: IptvApi = {
   // JSON text from the worker (see worker.ts); parsed here, in the window's process
   cancelRefresh: () => ipcRenderer.send('library:cancel'),
   libraryPart: async (list, from, gen) => JSON.parse(await ipcRenderer.invoke('library:part', list, from, gen)),
-  getEpg: async () => {
-    const text: string | null = await ipcRenderer.invoke('epg:get')
-    try {
-      return text ? JSON.parse(text) : null
-    } catch {
-      return null
-    }
+  getEpg: async () => epgFrom(await ipcRenderer.invoke('epg:get')),
+  refreshEpg: async () => {
+    const epg = await epgFrom(await ipcRenderer.invoke('epg:refresh'))
+    if (!epg) throw new Error('The TV guide could not be read back')
+    return epg
   },
-  refreshEpg: async () => JSON.parse(await ipcRenderer.invoke('epg:refresh')),
   mediaInfo: (sourceId, kind, id) => ipcRenderer.invoke('media:info', sourceId, kind, id),
   pickPlaylistFile: () => ipcRenderer.invoke('dialog:playlist'),
   readPlaylistFile: (path) => ipcRenderer.invoke('file:read', path),

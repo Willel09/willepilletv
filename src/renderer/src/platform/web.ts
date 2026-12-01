@@ -4,6 +4,7 @@
 
 import { Gunzip, gunzipSync } from 'fflate'
 import { buildEpg, buildLibrary, emptyLibrary } from '../../../shared/core/library'
+import { groupEpg, groupsOfStored, joinGroups, splitGroups, type EpgGroup, type StoredEpg } from '../../../shared/core/epgpieces'
 import { HTTP_HINT, type GetStream } from '../../../shared/core/net'
 import { xtreamInfo } from '../../../shared/core/xtream'
 import { probeStream } from '../../../shared/core/probe'
@@ -50,16 +51,17 @@ async function idb<T>(mode: 'get' | 'put', key: string, value?: unknown): Promis
 const PIECE = 20_000
 type Parts = { __parts?: Record<string, number> }
 
-async function putBig(key: string, value: object, lists: string[]): Promise<void> {
+/** `cut` decides how a list is split into pieces (default: PIECE items each); the guide cuts by number of programmes instead */
+async function putBig(key: string, value: object, lists: string[], cut: (name: string, list: unknown[]) => unknown[][] = (_, l) => Array.from({ length: Math.ceil(l.length / PIECE) }, (_, i) => l.slice(i * PIECE, (i + 1) * PIECE))): Promise<void> {
   const head: Record<string, unknown> & Parts = { ...value, __parts: {} }
   // drop the old head first: if writing stops halfway it must not point at a mix of old and new pieces
   if ((await idb('put', key, null)) === null) return
   for (const name of lists) {
-    const list = (value as Record<string, unknown[]>)[name]
+    const pieces = cut(name, (value as Record<string, unknown[]>)[name])
     delete head[name]
-    head.__parts![name] = Math.ceil(list.length / PIECE)
-    for (let i = 0; i * PIECE < list.length; i++)
-      if ((await idb('put', `${key}:${name}:${i}`, list.slice(i * PIECE, (i + 1) * PIECE))) === null) return // not cached; loads again next start
+    head.__parts![name] = pieces.length
+    for (let i = 0; i < pieces.length; i++)
+      if ((await idb('put', `${key}:${name}:${i}`, pieces[i])) === null) return // not cached; loads again next start
   }
   await idb('put', key, head)
 }
@@ -108,13 +110,20 @@ function shareStrings(lib: Library | null) {
   return lib
 }
 
-// the guide's per-channel record is stored as a list of [channel, programmes] pairs so it can be split too
-const putEpg = (epg: Epg) => putBig('epg', { ...epg, programmes: Object.entries(epg.programmes) }, ['programmes'])
-const getEpg = async () => {
-  const e = await getBig<Omit<Epg, 'programmes'> & { programmes: Epg['programmes'] | [string, Programme[]][] }>('epg')
-  return e && { ...e, programmes: Array.isArray(e.programmes) ? Object.fromEntries(e.programmes) : e.programmes }
+// The guide is stored as groups of channels that share one list (see shared/core/epgpieces.ts), in pieces of at most 20 000 programmes:
+// 1M programmes in pieces of 20 000 *channels* was 150 MB in one value, over IndexedDB's limit, so the guide was never cached
+const putEpg = (epg: Epg) => {
+  const { programmes, ...rest } = epg
+  return putBig('epg', { ...rest, groups: groupEpg(programmes) }, ['groups'], (_, l) => splitGroups(l as EpgGroup[]))
 }
-
+const getEpg = async (): Promise<Epg | null> => {
+  const e = await getBig<StoredEpg & { groups?: EpgGroup[] }>('epg')
+  if (!e) return null
+  const { groups, programmes, ...rest } = e
+  const found = groups ?? groupsOfStored(Array.isArray(programmes) ? programmes : [])
+  const rec = groups || Array.isArray(programmes) ? joinGroups([found]) : programmes ?? {}
+  return { ...rest, programmes: rec }
+}
 /* ---------- networking ---------- */
 const read = <T,>(k: string): T | null => {
   try { return JSON.parse(localStorage.getItem(`lumen:${k}`) ?? 'null') as T } catch { return null }
@@ -180,22 +189,37 @@ const getStream: GetStream = async (url, onText, timeoutMs = 300_000) => {
     return Promise.race([reader.read(), stall]).finally(() => clearTimeout(timer))
   }
   let busy = performance.now()
-  for (;;) {
-    // when data is already buffered, read() resolves without giving the browser a chance to draw:
-    // hand back control every 40 ms so the remote stays responsive while a 100 MB list is parsed
-    if (performance.now() - busy > 40) {
-      await new Promise((r) => setTimeout(r, 0))
-      busy = performance.now()
+  // when data is already buffered, read() resolves without giving the browser a chance to draw, and the browser hands over chunks
+  // of up to 1.6 MB: parse them in pieces of 64 KB and give control back every 10 ms (a frame is 16), so the screen keeps moving
+  // while a 100 MB list is parsed
+  const breathe = async () => {
+    if (performance.now() - busy <= 10) return
+    await new Promise((r) => setTimeout(r, 0))
+    busy = performance.now()
+  }
+  const feed = async (text: string) => {
+    for (let i = 0; i < text.length; i += 65536) {
+      onText(text.slice(i, i + 65536))
+      await breathe()
     }
+  }
+  const out: string[] = []
+  const drain = async () => {
+    for (const t of out.splice(0)) await feed(t)
+  }
+  for (;;) {
+    await breathe()
     if (stop.signal.aborted) throw (reader.cancel().catch(() => {}), new Error(CANCELLED))
     const { done, value } = await read().catch((e) => (reader.cancel().catch(() => {}), Promise.reject(e)))
     if (done) break
-    if (gz === undefined) gz = value[0] === 0x1f && value[1] === 0x8b ? new Gunzip((d) => onText(dec.decode(d, { stream: true }))) : null
+    if (gz === undefined) gz = value[0] === 0x1f && value[1] === 0x8b ? new Gunzip((d) => out.push(dec.decode(d, { stream: true }))) : null
     if (gz) gz.push(value)
-    else onText(dec.decode(value, { stream: true }))
+    else out.push(dec.decode(value, { stream: true }))
+    await drain()
   }
   if (gz) gz.push(new Uint8Array(0), true)
-  onText(dec.decode())
+  out.push(dec.decode())
+  await drain()
 }
 
 /* ---------- OTA updates (TV + web): newer builds are published to GitHub Pages ---------- */

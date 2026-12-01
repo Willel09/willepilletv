@@ -1,3 +1,5 @@
+import { shareTitles } from './lib/epgshare'
+import { memoAsync } from './lib/memo'
 import { create } from 'zustand'
 import { mergeMovies } from '../../shared/core/dedupe'
 import { xtStreamUrl } from '../../shared/core/xtream'
@@ -240,6 +242,12 @@ export function applyAppearance(s: Settings) {
 
 /* ---------------- boot & loading ---------------- */
 
+/** A title's details (and a series' episodes) from the provider, remembered for an hour: opening the same title again, or resuming its next episode, makes no call */
+export const mediaInfo = memoAsync(
+  (sourceId: string, kind: 'movie' | 'series', id: number) => api.mediaInfo(sourceId, kind, id),
+  (sourceId, kind, id) => `${sourceId}|${kind}|${id}`
+)
+
 export async function boot() {
   const s = await api.getStore()
   const lists: Record<string, ProfileLists> = { ...s.profileData, main: { favorites: s.favorites, watchlist: s.watchlist, history: s.history } }
@@ -252,16 +260,11 @@ export async function boot() {
     api.downloads.list().then((downloads) => set({ downloads }), () => {})
   }
   // a cache that can't be read must not stop the app: say so, then sync and reload from the sources as usual
-  // the guide is read next to the library, not before it: the library puts Home on screen, the guide only fills in "on now"
-  const epgRead = api.getEpg().catch(() => null)
-  void epgRead.then((epg) => epg && !get().epg && set({ epg }))
   const library = await api
     .getLibrary()
     .then(whole)
     .catch((e: Error) => (toast(`Couldn't open the saved library: ${e.message}`), null))
   set({ library, libraryLoading: false })
-  const epg = await epgRead
-  if (!get().epg) set({ epg })
   relinkSaved()
   startSync()
   // the guide only covers the next hours (12 on TVs): keep it fresh while the app stays open
@@ -269,6 +272,10 @@ export async function boot() {
     const epg = get().epg
     if (!get().player && get().sources.length && !get().loading && (!epg || Date.now() - epg.updatedAt > (api.device === 'tv' ? 4 : 6) * 3600_000)) refreshEpg()
   }, 30 * 60_000)
+  // the guide is read after the library, not with it: the library puts Home on screen, the guide only fills in "on now"
+  // (read together, a million programmes made the first screen come later)
+  const epg = await api.getEpg().catch(() => null)
+  if (epg && !get().epg) (set({ epg }), shareTitles(Object.values(epg.programmes)))
   if (!s.sources.length) return
   const empty = !library || !(library.channels.length || library.movies.length || library.series.length)
   // also rebuild libraries prepared by an older version (see PREPARED)
@@ -326,6 +333,7 @@ export const refreshEpg = serial(async () => {
   try {
     const epg = await api.refreshEpg()
     set({ epg })
+    shareTitles(Object.values(epg.programmes))
     if (epg.errors.length) toast(epg.errors[0])
   } catch (e) {
     toast(`TV guide failed: ${(e as Error).message}`)
@@ -738,7 +746,7 @@ async function resumeEpisode(h: HistoryEntry): Promise<boolean> {
   if (!episodes?.length && show.seriesId) {
     // Xtream: episodes come with the details; the copy whose id the history entry carries
     const v = show.versions?.find((x) => x.id === h.parentId)
-    episodes = (await api.mediaInfo(v?.sourceId ?? show.sourceId, 'series', v?.seriesId ?? show.seriesId)).episodes
+    episodes = (await mediaInfo(v?.sourceId ?? show.sourceId, 'series', v?.seriesId ?? show.seriesId)).episodes
   }
   const ep = episodes?.find((e) => `${h.parentId}:${e.id}` === h.id || e.url === h.url)
   if (!ep || !episodes) return false

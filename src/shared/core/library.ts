@@ -1,6 +1,6 @@
 import type { Epg, Library, Settings, Source } from '../types'
 import { keepOld } from './keep'
-import { matchEpg, parseXmltv, XmltvParser, type XmltvData } from './epg'
+import { matchEpgAsync, parseXmltv, XmltvParser, type XmltvData } from './epg'
 import { parseM3u } from './m3u'
 import { mergeMoviesInSteps } from './dedupe'
 import { hiddenFilter } from './filter'
@@ -14,9 +14,11 @@ const append = <T>(to: T[], from: T[]) => {
   for (const x of from) to.push(x)
 }
 const add = (lib: Library, r: Pick<Library, 'channels' | 'movies' | 'series'>) => {
-  append(lib.channels, r.channels)
-  append(lib.movies, r.movies)
-  append(lib.series, r.series)
+  // the first source's lists are taken over as they are (copying 500k titles one by one is ~100 ms of a frozen screen)
+  for (const k of ['channels', 'movies', 'series'] as const) {
+    if (lib[k].length) append(lib[k] as never[], r[k] as never[])
+    else (lib[k] as unknown[]) = r[k]
+  }
 }
 
 /** Load every source. A failing source is reported in `errors` instead of breaking the others. */
@@ -108,5 +110,5 @@ export async function buildEpg(lib: Library, s: Settings, get: GetText, progress
     }
   }
   progress('')
-  return { programmes: matchEpg(lib.channels, data), updatedAt: Date.now(), errors }
+  return { programmes: await matchEpgAsync(lib.channels, data), updatedAt: Date.now(), errors }
 }

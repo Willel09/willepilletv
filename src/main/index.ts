@@ -193,6 +193,7 @@ function registerIpc() {
   })
   ipcMain.handle('library:part', (_e, list: string, from: number, gen: number) => work('part', list, from, gen))
   ipcMain.handle('epg:get', () => work('epgGet'))
+  ipcMain.handle('epg:part', (_e, i: number, gen: number) => work('epgPart', i, gen))
   ipcMain.handle('epg:refresh', () => work('epgRefresh', settings()))
   ipcMain.handle('media:info', (_e, sourceId: string, kind: 'movie' | 'series', id: number) => {
     const src = store.get('sources').find((x) => x.id === sourceId)

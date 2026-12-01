@@ -144,23 +144,52 @@ export function normName(s: string): string {
     .replace(/[^a-z0-9+]/g, '')
 }
 
-/** Map guide data onto channels: exact tvg-id/epg_channel_id first, then normalised display name. */
-export function matchEpg(channels: Channel[], data: XmltvData[]): Record<string, Programme[]> {
+/**
+ * Map guide data onto channels: exact tvg-id/epg_channel_id first, then normalised display name.
+ * Steps (a break for the screen is possible every 500 items): 110k channels in one go froze a TV for a second or more.
+ */
+function* matchSteps(channels: Channel[], data: XmltvData[]): Generator<void, Record<string, Programme[]>> {
   const byId = new Map<string, Programme[]>()
   const byName = new Map<string, Programme[]>()
+  let n = 0
   for (const d of data) {
     for (const [id, list] of d.programmes) {
       if (!byId.has(id.toLowerCase())) byId.set(id.toLowerCase(), list)
-      for (const n of d.names.get(id) ?? []) {
-        const k = normName(n)
+      for (const nm of d.names.get(id) ?? []) {
+        const k = normName(nm)
         if (k && !byName.has(k)) byName.set(k, list)
       }
+      if (++n % 500 === 0) yield
     }
   }
   const out: Record<string, Programme[]> = {}
-  for (const ch of channels) {
+  for (let i = 0; i < channels.length; i++) {
+    const ch = channels[i]
     const list = (ch.epgId && byId.get(ch.epgId.toLowerCase())) || byName.get(normName(ch.name))
     if (list) out[ch.id] = list
+    if (i % 500 === 499) yield
   }
   return out
+}
+
+export function matchEpg(channels: Channel[], data: XmltvData[]): Record<string, Programme[]> {
+  const steps = matchSteps(channels, data)
+  let r = steps.next()
+  while (!r.done) r = steps.next()
+  return r.value
+}
+
+/** Same result, with a break for the UI whenever ~10 ms of work have piled up */
+export async function matchEpgAsync(channels: Channel[], data: XmltvData[], pause = () => new Promise<void>((r) => setTimeout(r, 0))): Promise<Record<string, Programme[]>> {
+  const steps = matchSteps(channels, data)
+  let r = steps.next()
+  let last = performance.now()
+  while (!r.done) {
+    if (performance.now() - last > 10) {
+      await pause()
+      last = performance.now()
+    }
+    r = steps.next()
+  }
+  return r.value
 }

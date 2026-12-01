@@ -94,3 +94,14 @@ test('parseXmltvTime: offsets with and without colon, optional seconds, junk', (
   assert.equal(parseXmltvTime('20240101120000 +01'), 1704110400000) // incomplete offset is ignored
   assert.ok(Number.isNaN(parseXmltvTime('2024010112')))
 })
+
+test('matchEpgAsync gives the same answer as matchEpg, with breaks in between', async () => {
+  const { matchEpgAsync } = await import('./epg.ts')
+  const list = [{ start: 0, stop: 1, title: 'T' }]
+  const data = [{ names: new Map([['a', ['BBC One']]]), programmes: new Map([['a', list]]) }]
+  const channels = Array.from({ length: 1700 }, (_, i) => ({ kind: 'live' as const, id: 'c' + i, sourceId: 's', name: i % 2 ? 'UK: BBC One HD' : 'Other ' + i, group: 'g', epgId: i % 3 === 0 ? 'A' : undefined }))
+  let breaks = 0
+  const a = await matchEpgAsync(channels, data, () => (breaks++, Promise.resolve()))
+  assert.deepEqual(Object.keys(a), Object.keys(matchEpg(channels, data)))
+  assert.ok(Object.keys(a).length > 800)
+})

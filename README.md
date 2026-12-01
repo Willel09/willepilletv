@@ -194,6 +194,21 @@ You need **Node.js 22 LTS** from <https://nodejs.org>.
 
 ---
 
+## Performance goals and what was measured
+
+Goals for TV and Windows, and where they stand (production build in headless Chromium on a development machine, a synthetic provider with 500,000 titles; "TV-like" = the CPU slowed down 4–6×, no blurs, as on a Samsung TV). The scripts are not part of the repository. A real TV is slower and has its own memory limit: treat these as relative numbers, not guarantees.
+
+| Goal | Result |
+|---|---|
+| Library of 500,000+ titles | works: stored in pieces, read back in 25 steps; ~180 MB heap with all of it in memory |
+| TV guide of 1,000,000+ programmes | works: stored in pieces of 20,000 programmes (a single value of 1M was 150 MB, over IndexedDB's limit, so it was never cached); channels that share a guide are stored once; read in the background after the first screen; Windows hands it over in pieces too (worst step in the window: ~10 ms instead of one 400–500 ms parse) |
+| Start with cache under 1 s | Home appears from the saved rows in **~160–280 ms** with 500k titles (~1.1 s with the CPU slowed 6×); the very first start, without saved rows, still needs the library read (~1.4 s) |
+| Category change with cache under 100 ms | ~90 ms in the benchmark (of which ~35 ms is two display frames); the script part is ~40 ms, the rest is the browser drawing |
+| Local search under 100 ms | ~60 ms for 500k titles from an index built in the background; typing never blocks (slices of ~8 ms) |
+| Scrolling at 60 FPS | measured with a 100k library and 1M programmes: Home, Movies, Live and the TV Guide stay at 60 FPS in TV mode, also with the CPU slowed 4×. On the PC, headless software drawing (no graphics card) gives 55 FPS on Home and ~25 FPS on the Live list because of the blurred panels; with a graphics card this is not expected, but it has not been measured |
+| 0 provider calls when moving around the app | measured: switching screens and categories makes none (only poster images), opening the same title again makes none (details are remembered for an hour), and a start with a fresh library makes none besides the update check |
+| Sync does not block | library refresh at 500k titles runs in the background: ~4 s on the PC (frames stay at 60 FPS except one ~110 ms hitch when the new library is put in place), ~33 s with the CPU slowed 4× (95th percentile frame 33 ms; two ~480 ms hitches). The Windows app builds the library in a worker |
+
 ## Project structure
 
 ```

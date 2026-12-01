@@ -1,7 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarDays, Heart, LayoutList, Play, Tv } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Channel } from '../../../shared/types'
 import { CategorySidebar } from '../components/CategorySidebar'
 import { Img } from '../components/Img'
@@ -44,6 +44,14 @@ function ChannelList({ channels, selected, onSelect }: { channels: Channel[]; se
   useLayoutEffect(() => {
     ref.current?.scrollTo({ top: 0 })
   }, [channels])
+  // Scrolling with the wheel slides new rows under a resting pointer: the info panel follows the pointer once it has stopped on a row,
+  // not every row that passes by (each swap re-renders and animates the panel).
+  const hovered = useRef<number | undefined>(undefined)
+  const hover = (c: Channel) => {
+    clearTimeout(hovered.current)
+    hovered.current = window.setTimeout(() => onSelect(c), 140)
+  }
+  useEffect(() => () => clearTimeout(hovered.current), [])
   return (
     <div ref={ref} className="glass min-h-0 min-w-0 flex-1 overflow-y-auto rounded-[28px] p-2">
       <div className="relative" style={{ height: v.getTotalSize() }}>
@@ -56,7 +64,7 @@ function ChannelList({ channels, selected, onSelect }: { channels: Channel[]; se
               key={c.id}
               onClick={() => playChannel(c, channels)}
               onFocus={() => onSelect(c)}
-              onMouseEnter={() => onSelect(c)}
+              onMouseEnter={() => hover(c)}
               className={`card absolute inset-x-0 flex h-[76px] items-center gap-4 rounded-[20px] px-4 text-left transition-colors duration-200 ${active ? 'bg-fg/12 shadow-[inset_0_1px_0_rgb(255_255_255/0.15)]' : 'hover:bg-fg/6'}`}
               style={{ transform: `translateY(${row.start}px)` }}
             >
