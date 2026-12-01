@@ -1,3 +1,4 @@
+import { SCREENSAVER_NOW } from '../components/Screensaver'
 import { GOALS, perfListen, perfLoad, type Metric } from '../lib/perf'
 import { AnimatePresence } from 'framer-motion'
 import { Check, Cloud, CloudOff, Copy, Download, FileText, FolderOpen, Globe, Keyboard, Link2, MonitorSmartphone, Pencil, Plus, RefreshCw, Trash2, Tv } from 'lucide-react'
@@ -529,6 +530,12 @@ export default function Settings() {
           </Line>
           <Line label="Screensaver" hint="Shows artwork from your library after you haven't touched anything for a while. Never while something is playing.">
             <Segmented layoutId="saver" value={String(s.screensaverMins)} onChange={(v) => updateSettings({ screensaverMins: +v })} options={[{ value: '0', label: 'Off' }, { value: '2', label: '2 min' }, { value: '5', label: '5 min' }, { value: '15', label: '15 min' }]} />
+          </Line>
+          <Line label="Screensaver style" hint="Cinematic: one title at a time in the colours of its artwork. Posters: a wall of drifting posters with the clock. Clock: only a dim clock (after 25 minutes any style dims, after 90 minutes it becomes the clock, to spare the screen).">
+            <div className="flex items-center gap-3">
+              <Segmented layoutId="saverStyle" value={s.screensaverStyle ?? 'cinematic'} onChange={(screensaverStyle) => updateSettings({ screensaverStyle })} options={[{ value: 'cinematic', label: 'Cinematic' }, { value: 'wall', label: 'Posters' }, { value: 'clock', label: 'Clock' }]} />
+              <Button onClick={() => window.dispatchEvent(new Event(SCREENSAVER_NOW))}>Preview</Button>
+            </div>
           </Line>
           {api.platform === 'win32' && (
             <Line label="Window material" hint="Windows 11 only. Lets your desktop tint through the glass.">

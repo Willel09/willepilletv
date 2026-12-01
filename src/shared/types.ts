@@ -198,6 +198,8 @@ export interface Settings {
   refreshHours: number
   /** minutes without input before the screensaver starts; 0 = never */
   screensaverMins: number
+  /** cinematic = one title at a time, wall = drifting posters, clock = a dim clock */
+  screensaverStyle: 'cinematic' | 'wall' | 'clock'
   /** Windows: room downloaded films and episodes may take, in GB; 0 = no limit */
   downloadLimitGb: number
   /** Windows: remove a download once you've watched it to the end */
@@ -297,6 +299,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tvPlayer: 'auto',
   refreshHours: 12,
   screensaverMins: 5,
+  screensaverStyle: 'cinematic',
   downloadLimitGb: 20,
   deleteWatched: false
 }

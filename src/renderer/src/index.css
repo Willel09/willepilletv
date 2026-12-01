@@ -186,16 +186,47 @@ input[type='range'] {
 }
 
 /* ---------- Screensaver ---------- */
+/* only opacity and transform move: they run on the graphics chip without repainting anything, which is why they are also
+   allowed on TVs (see the override after the TV rules) */
 @keyframes ss-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+@keyframes ss-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 @keyframes ss-drift {
   from { transform: scale(1.04) translate3d(0, 0, 0); }
   to { transform: scale(1.16) translate3d(var(--ss-dx, -2%), var(--ss-dy, -1.5%), 0); }
 }
+@keyframes ss-rise {
+  from { opacity: 0; transform: translate3d(0, 28px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes ss-poster {
+  from { opacity: 0; transform: translate3d(0, 40px, 0) scale(0.94); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes ss-up {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -50%, 0); }
+}
+@keyframes ss-down {
+  from { transform: translate3d(0, -50%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
 .ss-slide { animation: ss-in 1.8s ease-out both; }
+.ss-leaving { animation: ss-out 1.8s ease-in-out both; }
 .ss-bg { animation: ss-drift 16s ease-in-out both; }
+.ss-rise { animation: ss-rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--ss-delay, 0s); }
+.ss-poster { animation: ss-poster 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ss-up { animation: ss-up var(--ss-time, 120s) linear infinite; }
+.ss-down { animation: ss-down var(--ss-time, 120s) linear infinite; }
+.ss-fade { transition: opacity 2s ease-in-out; }
+@media (prefers-reduced-motion: reduce) {
+  .ss-bg, .ss-up, .ss-down { animation: none; }
+}
 
 /* ---------- Random ---------- */
 @keyframes rnd-burst {
@@ -255,6 +286,15 @@ input[type='range'] {
 [data-device='tv'] *:not(.animate-spin) {
   animation: none !important;
 }
+/* the screensaver is the one place that moves on a TV: opacity and transform only (nothing repainted), so the graphics chip copes */
+[data-device='tv'] [data-ss] .ss-slide { animation: ss-in 1.8s ease-out both !important; }
+[data-device='tv'] [data-ss] .ss-leaving { animation: ss-out 1.8s ease-in-out both !important; }
+[data-device='tv'] [data-ss] .ss-bg { animation: ss-drift 16s ease-in-out both !important; }
+[data-device='tv'] [data-ss] .ss-rise { animation: ss-rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) both !important; animation-delay: var(--ss-delay, 0s) !important; }
+[data-device='tv'] [data-ss] .ss-poster { animation: ss-poster 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both !important; }
+[data-device='tv'] [data-ss] .ss-up { animation: ss-up var(--ss-time, 120s) linear infinite !important; }
+[data-device='tv'] [data-ss] .ss-down { animation: ss-down var(--ss-time, 120s) linear infinite !important; }
+[data-device='tv'] [data-ss] .ss-fade { transition: opacity 2s ease-in-out !important; }
 /* without blur, the guide's sticky time row and channel column must be opaque or programmes show through */
 [data-device='tv'] .sticky {
   background-color: rgb(var(--base-rgb)) !important;
