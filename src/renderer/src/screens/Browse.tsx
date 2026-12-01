@@ -13,6 +13,12 @@ export const RECENT = '__recent'
 const WATCH = '__watch'
 const LIST = '__list:'
 type Sort = 'added' | 'az' | 'rating'
+const collator = new Intl.Collator()
+/** Sorts a copy, unless the list already is in that order (the library usually is: most of the time costs nothing) */
+function sorted<T>(list: T[], cmp: (a: T, b: T) => number): T[] {
+  for (let i = 1; i < list.length; i++) if (cmp(list[i - 1], list[i]) > 0) return [...list].sort(cmp)
+  return list
+}
 
 /** Movies and Series share one browse screen: category sidebar + sortable virtual poster grid */
 export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
@@ -30,6 +36,12 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
   const groups = kind === 'movies' ? idx.movieGroups : idx.seriesGroups
   const itemKind = kind === 'movies' ? 'movie' : 'series'
 
+  // "Hide watched": the ids watched to the end (the history keeps the last 300). Only this needs the history; the list below
+  // must not be rebuilt (and re-sorted) every time a position is saved while something plays over this screen.
+  const seen = useMemo(
+    () => (hideSeen && kind === 'movies' ? new Set(history.filter((h) => h.kind === 'movie' && h.duration > 0 && h.position >= h.duration * 0.95).map((h) => h.id)) : null),
+    [hideSeen, kind, history]
+  )
   const cats = useMemo(
     () => [
       { key: ALL, label: kind === 'movies' ? 'All Movies' : 'All Series', count: all.length, icon: kind === 'movies' ? <Clapperboard className="size-4" /> : <Library className="size-4" /> },
@@ -51,16 +63,13 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
     else if (group.startsWith(LIST)) list = customLists.find((l) => l.id === group.slice(LIST.length))?.items.filter((f) => f.kind === itemKind) ?? []
     else list = groups.find((g) => g.name === group)?.items ?? []
     const terms = words(q).split(' ').filter(Boolean)
-    if (hideSeen && kind === 'movies') {
-      // watched to the end (the history keeps the last 300)
-      const seen = new Set(history.filter((h) => h.kind === 'movie' && h.duration > 0 && h.position >= h.duration * 0.95).map((h) => h.id))
-      list = list.filter((m) => !seen.has(m.id) && !(m as Movie).versions?.some((v) => seen.has(v.id)))
-    }
+    if (seen) list = list.filter((m) => !seen.has(m.id) && !(m as Movie).versions?.some((v) => seen.has(v.id)))
     if (terms.length) list = list.filter((it) => matchScore(idx.key(it), terms) !== null)
-    if (group === RECENT || sort === 'added') return group === RECENT ? list : [...list].sort((a, b) => (b.added ?? 0) - (a.added ?? 0))
-    if (sort === 'az') return [...list].sort((a, b) => a.name.localeCompare(b.name))
-    return [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-  }, [all, groups, favs, watchlist, customLists, group, sort, itemKind, q, idx, hideSeen, history, kind])
+    if (group === RECENT) return list
+    if (sort === 'added') return sorted(list, (a, b) => (b.added ?? 0) - (a.added ?? 0))
+    if (sort === 'az') return sorted(list, (a, b) => collator.compare(a.name, b.name))
+    return sorted(list, (a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+  }, [all, groups, favs, watchlist, customLists, group, sort, itemKind, q, idx, seen])
 
   if (!all.length)
     return (

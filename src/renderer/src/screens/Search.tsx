@@ -61,7 +61,7 @@ export default function Search() {
         <label className="glass flex h-16 items-center gap-4 rounded-full px-6 focus-within:shadow-[inset_0_0_0_2px_var(--accent),var(--glass-shadow)]">
           <SearchIcon className="size-5.5 shrink-0 text-fg/50" />
           <input
-            autoFocus
+            autoFocus={api.device !== 'tv'}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Channels, movies and series"

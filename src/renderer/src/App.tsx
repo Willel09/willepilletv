@@ -9,6 +9,7 @@ import { cleanName, clock } from './lib/format'
 import { initSpatialNav } from './lib/nav'
 import { remindersSupported, takeDue } from './lib/reminders'
 import { initTvKeys } from './lib/tv'
+import { initTvInputs } from './lib/tvinput'
 import { spring } from './lib/motion'
 import Player from './player/Player'
 import Browse from './screens/Browse'
@@ -50,7 +51,8 @@ function Screen() {
 
 const isTyping = () => {
   const el = document.activeElement
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+  // a field that only has focus on a TV is locked (read-only): nothing is being typed
+  return (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.readOnly
 }
 
 // TVs: every framer animation (including exits, which otherwise keep a closed screen around) finishes at once
@@ -115,6 +117,7 @@ export default function App() {
   useEffect(() => {
     // must run before every other key handler (registers the first capture listener)
     const offTv = api.device === 'tv' ? initTvKeys() : () => {}
+    const offInputs = api.device === 'tv' ? initTvInputs() : () => {}
     boot().catch((e: Error) => toast(`Lumen couldn't start properly: ${e.message}`))
     const offProgress = api.onProgress((progress) => useApp.setState({ progress }))
     const offNav = initSpatialNav()
@@ -145,6 +148,7 @@ export default function App() {
     window.addEventListener('paste', onPaste)
     return () => {
       offTv()
+      offInputs()
       offProgress()
       offNav()
       window.removeEventListener('keydown', onKey)

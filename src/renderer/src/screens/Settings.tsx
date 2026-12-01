@@ -11,6 +11,7 @@ import { THEMES } from '../lib/themes'
 import { TvInstallSheet } from './TvInstall'
 import { Avatar } from '../components/Avatar'
 import { clearNotForMe, notForMe } from '../lib/notforme'
+import { clearProblems, problems } from '../lib/problems'
 import { readWatch, summarize } from '../lib/stats'
 import { clearTmdbCache, tmdbCacheSize } from '../lib/tmdb'
 import { api, clearCollection, currentProfile, deleteList, listsOf, openProfilePicker, openSourceSheet, refreshEpg, refreshLibrary, saveSources, setSyncCode, setTab, syncNow, toast, updateSettings, useApp } from '../store'
@@ -343,14 +344,22 @@ function UpdateCard() {
     ready: 'An update is ready.',
     error: 'Update check failed.'
   }
+  const [shown, setShown] = useState(problems)
   return (
-    <Line label={`Lumen ${api.version}`} hint={st.status === 'error' ? st.message : st.status === 'downloading' && st.percent ? `Downloading… ${st.percent}%` : text[st.status]}>
-      {st.status === 'ready' ? (
-        <Button variant="primary" icon={<Download className="size-4" />} onClick={api.update.install}>Restart to update to {st.version}</Button>
-      ) : (
-        <Button icon={<RefreshCw className={`size-4 ${st.status === 'checking' ? 'animate-spin' : ''}`} />} onClick={api.update.check}>Check for updates</Button>
+    <>
+      <Line label={`Lumen ${api.version}`} hint={st.status === 'error' ? st.message : st.status === 'downloading' && st.percent ? `Downloading… ${st.percent}%` : text[st.status]}>
+        {st.status === 'ready' ? (
+          <Button variant="primary" icon={<Download className="size-4" />} onClick={api.update.install}>Restart to update to {st.version}</Button>
+        ) : (
+          <Button icon={<RefreshCw className={`size-4 ${st.status === 'checking' ? 'animate-spin' : ''}`} />} onClick={api.update.check}>Check for updates</Button>
+        )}
+      </Line>
+      {shown.length > 0 && (
+        <Line label="Recent problems" hint={<span className="block whitespace-pre-line break-words">{[...shown].reverse().map((p) => `${new Date(p.t).toLocaleString()}: ${p.msg}`).join('\n')}</span>}>
+          <Button onClick={() => (clearProblems(), setShown([]))}>Clear</Button>
+        </Line>
       )}
-    </Line>
+    </>
   )
 }
 
