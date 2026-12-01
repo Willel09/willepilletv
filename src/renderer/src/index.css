@@ -290,6 +290,14 @@ input[type='range'] {
     0 0 0 3px rgb(var(--base-rgb)),
     0 0 0 6px rgb(255 255 255 / 0.95);
 }
+/* Samsung's player draws on a plane behind the page: while it plays, nothing over the picture may be opaque */
+html.avplay,
+html.avplay body,
+html.avplay #root,
+html.avplay [data-player],
+html.avplay [data-player] video {
+  background: transparent !important;
+}
 /* tiles that draw their own focus (the avatar grows and gets a ring): no box around the whole button, PC or TV */
 .own-focus:focus,
 .own-focus:focus-visible,

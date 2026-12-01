@@ -91,6 +91,7 @@ const config = `<?xml version="1.0" encoding="UTF-8"?>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>
 `
+// the TV runtime provides webapis.js (Samsung's AVPlay among others) under $WEBAPIS; the web app on Pages must not ask for it
 const files = { 'config.xml': new TextEncoder().encode(config) }
 const walk = (dir) => {
   for (const f of readdirSync(dir)) {
@@ -100,5 +101,6 @@ const walk = (dir) => {
   }
 }
 walk(OUT)
+files['index.html'] = new TextEncoder().encode(html.replace('<script src="./boot.js"></script>', '<script src="$WEBAPIS/webapis/webapis.js"></script>\n    <script src="./boot.js"></script>'))
 writeFileSync('dist/Lumen.wgt', zipSync(files, { level: 9 }))
 console.log(`✓ dist/web (web app) and dist/Lumen.wgt (Samsung TV) — version ${pkg.version}`)

@@ -527,6 +527,11 @@ export default function Settings() {
           <Line label="Max resolution" hint="For steadier streaming of 8K and 4K. Adaptive (HLS) streams stay under it; a channel named 8K or 4K plays the provider's lower version of it (FHD, HD...) when there is one. A stream with only one quality can't be lowered.">
             <Segmented layoutId="maxres" value={s.maxResolution} onChange={(maxResolution) => updateSettings({ maxResolution })} options={[{ value: 'none', label: 'No limit' }, { value: '1080p', label: '1080p' }, { value: '720p', label: '720p' }, { value: '480p', label: '480p' }]} />
           </Line>
+          {api.device === 'tv' && (
+            <Line label="TV player" hint="Samsung's own player plays 4K and big files steadily, in memory the TV sets aside for it. Built-in is the fallback if a stream won't play.">
+              <Segmented layoutId="tvplayer" value={s.tvPlayer} onChange={(tvPlayer) => updateSettings({ tvPlayer })} options={[{ value: 'auto', label: 'Samsung' }, { value: 'builtin', label: 'Built-in' }]} />
+            </Line>
+          )}
           <Line label="Autoplay next episode">
             <Toggle label="Autoplay next episode" checked={s.autoplayNext} onChange={(autoplayNext) => updateSettings({ autoplayNext })} />
           </Line>

@@ -86,3 +86,13 @@ test('other versions of a channel: same name without the quality tags, same sour
   assert.equal(cappedSibling(all[0], all, 240), null) // nothing that low
   assert.equal(cappedSibling(ch('9', 'Lonely 8K'), all, 1080), null)
 })
+
+test("Samsung player: track names come from AVPlay's extra_info", async () => {
+  const { trackLabel } = await import('../player/avplay.ts')
+  const t = (extra: object) => ({ index: 1, type: 'AUDIO', extra_info: JSON.stringify(extra) })
+  assert.equal(trackLabel(t({ language: 'eng', channels: '6' }), 0), 'ENG · 5.1')
+  assert.equal(trackLabel(t({ language: 'swe\0', channels: '2' }), 1), 'SWE · stereo')
+  assert.equal(trackLabel(t({ language: 'und' }), 2), 'Track 3')
+  assert.equal(trackLabel({ index: 0, type: 'TEXT', extra_info: '{"track_lang":"fre"}' }, 0), 'FRE')
+  assert.equal(trackLabel({ index: 0, type: 'AUDIO', extra_info: 'not json' }, 3), 'Track 4')
+})

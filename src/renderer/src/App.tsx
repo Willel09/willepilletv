@@ -73,10 +73,11 @@ export default function App() {
   const [covered, setCovered] = useState(false)
   useEffect(() => {
     if (!full) return setCovered(false)
-    const id = setTimeout(() => setCovered(true), 800)
+    const id = setTimeout(() => setCovered(true), api.device === 'tv' ? 0 : 800)
     return () => clearTimeout(id)
   }, [full])
   const hide = covered ? { visibility: 'hidden' as const } : undefined
+  const tvAway = covered && api.device === 'tv'
 
   // a cast that ended by itself (the TV was switched off, the stream kept failing): say so instead of showing a dead cast screen
   useEffect(() => api.cast?.onEnded((why) => (setCastTo(null), toast(why))), [])
@@ -162,12 +163,16 @@ export default function App() {
       <div style={hide}><Ambient /></div>
       {booted && (
         <div className="relative h-full" style={hide}>
-          <main className="absolute inset-0">
-            <Screen />
-          </main>
+          {/* TVs: while a film plays, the screens underneath are not kept at all (their decoded posters, lists and timers are memory and
+              processor the video needs); when it closes they are built again, from the same tab and category */}
+          {!(tvAway) && (
+            <main className="absolute inset-0">
+              <Screen />
+            </main>
+          )}
           <AnimatePresence>{detail && <Detail key={detail.id} item={detail} />}</AnimatePresence>
           <AnimatePresence>{person && <PersonPage key={`${person.role}:${person.name}`} name={person.name} role={person.role} />}</AnimatePresence>
-          <TitleBar />
+          {!tvAway && <TitleBar />}
         </div>
       )}
       <AnimatePresence>{player && <Player key="player" req={player} />}</AnimatePresence>

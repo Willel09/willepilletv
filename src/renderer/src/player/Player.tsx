@@ -169,7 +169,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
   const off = tc?.at ?? 0
   // a downloaded copy plays from this PC; `url` stays what casting, VLC and the history use
   const playUrl = tc ? `${tc.base}/stream.mp4?src=${encodeURIComponent(tc.src)}&ss=${tc.at}${tc.hevc ? '&hevc=1' : ''}` : req.local ?? url
-  const engines = useMemo(() => pickEngines(playUrl, live), [playUrl, live])
+  const engines = useMemo(() => pickEngines(playUrl, live, tv && settings.tvPlayer !== 'builtin'), [playUrl, live, settings.tvPlayer])
 
   // casting: hand the stream to the TV (again after zapping) and keep the local video paused
   useEffect(() => {
@@ -293,7 +293,7 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
       const e = engine.current
       if (e) setTracks({ audio: e.audio(), subs: e.subs(), ca: e.currentAudio(), cs: e.currentSub() })
     }
-    engine.current = createEngine(engines[engineIdx], v, playUrl, live, fail, syncTracks, capHeight(settings.maxResolution))
+    engine.current = createEngine(engines[engineIdx], v, playUrl, live, fail, syncTracks, capHeight(settings.maxResolution), settings.userAgent)
     return () => {
       done = true
       clearTimeout(stall)
@@ -302,6 +302,14 @@ function Session({ req, mini, fullscreen, sleepAt, setSleepAt }: SessionProps) {
       engine.current = null
     }
   }, [playUrl, engineIdx, nonce, engines, live]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Samsung's player draws behind the page: while it is the engine, everything over the picture must be see-through
+  const avActive = engines[engineIdx] === 'avplay'
+  useEffect(() => {
+    if (!avActive) return
+    document.documentElement.classList.add('avplay')
+    return () => document.documentElement.classList.remove('avplay')
+  }, [avActive])
 
   const retry = () => {
     firstError.current = null

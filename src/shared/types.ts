@@ -188,6 +188,8 @@ export interface Settings {
   quality: 'auto' | '4k' | '1080p' | '720p'
   /** steadier streaming on big pictures: adaptive streams stay at or under this, and a channel named 8K/4K plays its lower-named version if there is one */
   maxResolution: 'none' | '1080p' | '720p' | '480p'
+  /** Samsung TVs: auto = the TV's own player (hardware, 4K) with the built-in one as the fallback */
+  tvPlayer: 'auto' | 'builtin'
   refreshHours: number
   /** minutes without input before the screensaver starts; 0 = never */
   screensaverMins: number
@@ -287,6 +289,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoplayNext: true,
   quality: 'auto',
   maxResolution: 'none',
+  tvPlayer: 'auto',
   refreshHours: 12,
   screensaverMins: 5,
   downloadLimitGb: 20,

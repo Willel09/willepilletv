@@ -1,8 +1,9 @@
 import Hls, { type ErrorData } from 'hls.js'
 import mpegts from 'mpegts.js'
 import { capLevel } from '../lib/quality'
+import { avplayReady, createAvplay } from './avplay'
 
-export type EngineKind = 'hls' | 'mpegts' | 'native'
+export type EngineKind = 'hls' | 'mpegts' | 'native' | 'avplay'
 export interface Track {
   id: number
   label: string
@@ -24,7 +25,9 @@ export interface Engine {
 }
 
 /** Which playback engines to try, in order, for a stream URL */
-export function pickEngines(url: string, live: boolean): EngineKind[] {
+export function pickEngines(url: string, live: boolean, samsung = false): EngineKind[] {
+  // Samsung TVs: their own player first (hardware decoding, its own buffering); the others are the way out if it can't play it
+  if (samsung && avplayReady() && /^https?:/i.test(url)) return ['avplay', ...pickEngines(url, live)]
   const u = url.split(/[?#]/)[0].toLowerCase()
   if (/\.m3u8?$/.test(u) || u.includes('/hls/')) return ['hls', 'native']
   if (/\.(ts|mts|m2ts|flv)$/.test(u)) return ['mpegts', 'hls', 'native']
@@ -80,7 +83,8 @@ const TV = typeof (window as { tizen?: unknown }).tizen !== 'undefined'
 // (TVs also don't chase the live edge: catching up by skipping ahead stutters a slow decoder, a few seconds of delay is fine)
 
 /** `maxHeight`: adaptive streams stay at or under this picture height (0 = no limit) */
-export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: string, live: boolean, onFatal: (msg: string) => void, onTracks: () => void, maxHeight = 0): Engine {
+export function createEngine(kind: EngineKind, video: HTMLVideoElement, url: string, live: boolean, onFatal: (msg: string) => void, onTracks: () => void, maxHeight = 0, ua = ''): Engine {
+  if (kind === 'avplay') return createAvplay(video, url, live, onFatal, onTracks, ua, maxHeight)
   if (kind === 'hls') {
     const hls = new Hls({
       enableWorker: true,
