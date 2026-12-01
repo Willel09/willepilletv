@@ -1,3 +1,4 @@
+import { GOALS, perfListen, perfLoad, type Metric } from '../lib/perf'
 import { AnimatePresence } from 'framer-motion'
 import { Check, Cloud, CloudOff, Copy, Download, FileText, FolderOpen, Globe, Keyboard, Link2, MonitorSmartphone, Pencil, Plus, RefreshCw, Trash2, Tv } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -331,6 +332,35 @@ function CacheBody() {
   )
 }
 
+/** What this device measured against the goals: start, library, guide, category change, search (see lib/perf.ts) */
+function PerformanceCard() {
+  const [, tick] = useState(0)
+  useEffect(() => perfListen(() => tick((n) => n + 1)), [])
+  const p = perfLoad()
+  const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize
+  const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${Math.round(n)} ms`)
+  const rows = (Object.keys(GOALS) as Metric[]).map((m) => {
+    const s = p[m]
+    return { m, text: s ? `${ms(s.last)}${s.n > 1 ? ` (worst ${ms(s.worst)}, ${s.n}×)` : ''}` : 'not measured yet', ok: s ? s.last <= GOALS[m].ms : null }
+  })
+  const report = [
+    `Lumen ${api.version} · ${api.device} · ${(p.titles ?? 0).toLocaleString()} titles · ${(p.programmes ?? 0).toLocaleString()} programmes${heap ? ` · ${Math.round(heap / 1048576)} MB` : ''}`,
+    ...rows.map((r) => `${GOALS[r.m].label}: ${r.text} (goal ${ms(GOALS[r.m].ms)})`)
+  ].join('\n')
+  return (
+    <>
+      {rows.map((r) => (
+        <Line key={r.m} label={GOALS[r.m].label} hint={`Goal: under ${ms(GOALS[r.m].ms)}`}>
+          <span className={`text-[13px] font-semibold tabular-nums ${r.ok === null ? 'text-fg/40' : r.ok ? 'text-emerald-400' : 'text-amber-400'}`}>{r.text}</span>
+        </Line>
+      ))}
+      <Line label="This device" hint={`${(p.titles ?? 0).toLocaleString()} titles · ${(p.programmes ?? 0).toLocaleString()} programmes${heap ? ` · ${Math.round(heap / 1048576)} MB in use` : ''}. Measured on this device at every start, kept here only.`}>
+        {navigator.clipboard && <Button onClick={() => navigator.clipboard.writeText(report).then(() => toast('Report copied'), () => {})}>Copy report</Button>}
+      </Line>
+    </>
+  )
+}
+
 function UpdateCard() {
   const [st, setSt] = useState<UpdateState>({ status: 'idle' })
   useEffect(() => api.update.onState(setSt), [])
@@ -603,6 +633,10 @@ export default function Settings() {
 
         <Card title="Updates">
           <UpdateCard />
+        </Card>
+
+        <Card title="Performance">
+          <PerformanceCard />
         </Card>
 
         <Card title={api.device === 'tv' ? 'Remote control' : 'Keyboard'} action={<Keyboard className="size-5 text-fg/40" />}>

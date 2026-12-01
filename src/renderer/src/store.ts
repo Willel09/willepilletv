@@ -1,6 +1,7 @@
 import { shareTitles } from './lib/epgshare'
 import { loadHome } from './lib/homecache'
 import { memoAsync } from './lib/memo'
+import { perfReset, perfSet, perfStart } from './lib/perf'
 import { createQuickRows } from './lib/recommend'
 import { create } from 'zustand'
 import { mergeMovies } from '../../shared/core/dedupe'
@@ -255,6 +256,7 @@ export const mediaInfo = memoAsync(
 )
 
 export async function boot() {
+  perfReset()
   const s = await api.getStore()
   const lists: Record<string, ProfileLists> = { ...s.profileData, main: { favorites: s.favorites, watchlist: s.watchlist, history: s.history } }
   const active = lists[s.activeProfile] && profilesOf(s.profiles).some((p) => p.id === s.activeProfile) ? s.activeProfile : 'main'
@@ -282,6 +284,7 @@ export async function boot() {
     .then((lib) => whole(lib, onPiece))
     .catch((e: Error) => (toast(`Couldn't open the saved library: ${e.message}`), null))
   set({ library, libraryLoading: false })
+  perfSet('library', performance.now(), { titles: library ? library.channels.length + library.movies.length + library.series.length : 0 })
   relinkSaved()
   startSync()
   // the guide only covers the next hours (12 on TVs): keep it fresh while the app stays open
@@ -292,7 +295,11 @@ export async function boot() {
   // the guide is read after the library, not with it: the library puts Home on screen, the guide only fills in "on now"
   // (read together, a million programmes made the first screen come later)
   const epg = await api.getEpg().then(wholeEpg).catch(() => null)
-  if (epg && !get().epg) (set({ epg }), shareTitles(Object.values(epg.programmes)))
+  if (epg && !get().epg) {
+    set({ epg })
+    shareTitles(Object.values(epg.programmes))
+    perfSet('guide', performance.now(), { programmes: Object.values(epg.programmes).reduce((n, l) => n + l.length, 0) })
+  }
   if (!s.sources.length) return
   const empty = !library || !(library.channels.length || library.movies.length || library.series.length)
   // also rebuild libraries prepared by an older version (see PREPARED)
@@ -398,7 +405,7 @@ export const openDetail = (item: Movie | Show) => set({ detail: item })
 export const closeDetail = () => set({ detail: null, person: null })
 export const openPerson = (name: string, role: 'actor' | 'director') => set({ person: { name, role } })
 export const closePerson = () => set({ person: null })
-export const setGroup = (screen: 'live' | 'movies' | 'series', group: string) => set({ group: { ...get().group, [screen]: group } })
+export const setGroup = (screen: 'live' | 'movies' | 'series', group: string) => (perfStart('category'), set({ group: { ...get().group, [screen]: group } }))
 export const openSourceSheet = (kind: Source['kind'], source?: Source, file?: boolean) => set({ sourceSheet: { kind, source, file } })
 
 /* ---------------- favorites & history ---------------- */

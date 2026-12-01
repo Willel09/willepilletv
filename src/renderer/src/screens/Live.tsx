@@ -1,3 +1,4 @@
+import { perfEnd } from '../lib/perf'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarDays, Heart, LayoutList, Play, Tv } from 'lucide-react'
@@ -165,6 +166,11 @@ function ChannelInfo({ channel, channels }: { channel?: Channel; channels: Chann
 
 export default function Live() {
   const loadingLib = useApp((s) => s.libraryLoading)
+  const liveGroup = useApp((s) => s.group.live)
+  // the category change is over when the new list has been drawn (Settings → Performance)
+  useEffect(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => perfEnd('category')))
+  }, [liveGroup])
   const idx = useIndex()
   const favs = useApp((s) => s.favorites)
   const { channels, group } = useChannels()

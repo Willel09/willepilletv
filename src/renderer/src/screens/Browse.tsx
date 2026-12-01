@@ -1,5 +1,6 @@
 import { BookmarkCheck, Clapperboard, Heart, History, Library, List, Search, X } from 'lucide-react'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { perfEnd } from '../lib/perf'
 import type { Movie, Show } from '../../../shared/types'
 import { PosterCard } from '../components/Cards'
 import { CategorySidebar } from '../components/CategorySidebar'
@@ -32,6 +33,10 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
   const profile = useApp((s) => s.activeProfile)
   const [hideSeen, setHideSeen] = useState(false)
   const group = useApp((s) => s.group[kind]) ?? ALL
+  // the category change is over when the new list has been drawn (Settings → Performance)
+  useEffect(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => perfEnd('category')))
+  }, [group])
   const [sort, setSort] = useState<Sort>('added')
   const [q, setQ] = useState('')
   const dq = useDeferredValue(q) // typing is shown first, the filtering of a big category follows

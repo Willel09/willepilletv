@@ -3,8 +3,8 @@
 // a query costs milliseconds whatever the size of the library.
 import type { Channel, Movie, Show } from '../../../shared/types'
 import { cleanName } from './format'
-import { matchScore, words, yieldToUi, type Ranked } from './search'
-import { createIndexBuilder, lookup, type SearchIndex } from './searchindex'
+import { distance, matchScore, words, yieldToUi, type Ranked } from './search'
+import { createIndexBuilder, lookup, lookupBy, type SearchIndex } from './searchindex'
 import { useApp, type LibraryIndex } from '../store'
 
 interface State {
@@ -62,7 +62,11 @@ export function searchFast(idx: LibraryIndex, terms: string[], limit: number, en
   const ix = searchIndexOf(idx)
   if (!ix) return null
   const found = lookup(ix, terms, cap)
-  if (found.length < enough) return null
+  return found.length < enough ? null : rankFound(idx, found, terms, limit, false)
+}
+
+/** The titles the index found (their numbers), ranked per kind exactly as the scan would rank them */
+function rankFound(idx: LibraryIndex, found: number[], terms: string[], limit: number, fuzzy: boolean): Hits {
   const nc = idx.channels.length
   const nm = idx.movies.length
   const kinds = [
@@ -73,7 +77,7 @@ export function searchFast(idx: LibraryIndex, terms: string[], limit: number, en
   for (const g of found) {
     const k = g < nc ? kinds[0] : g < nc + nm ? kinds[1] : kinds[2]
     const x = k.list[g - k.base]
-    let s = matchScore(idx.key(x), terms, false)
+    let s = matchScore(idx.key(x), terms, fuzzy)
     if (s === null) continue
     k.total++
     s += (x.poster ? 0.4 : 0) + (x.rating ?? 0) * 0.03
@@ -85,6 +89,39 @@ export function searchFast(idx: LibraryIndex, terms: string[], limit: number, en
   }
   const out = (k: (typeof kinds)[number]) => ({ items: k.best.map((b) => b.x), total: k.total })
   return { channels: out(kinds[0]) as Ranked<Channel>, movies: out(kinds[1]) as Ranked<Movie>, series: out(kinds[2]) as Ranked<Show> }
+}
+
+/** A word that contains the query word (any part of a word) */
+const partOf = (term: string) => (word: string) => word.includes(term)
+
+/**
+ * A word that contains the query word, or is one typo away (two for long words) from it or from its start, as the scan's
+ * `distance` decides. A typo leaves one half (one third for two typos) of the word untouched, which `includes` checks first:
+ * the slow comparison only runs for the few words that pass.
+ */
+const typoOf = (term: string) => {
+  if (term.length < 4) return partOf(term)
+  const max = term.length >= 8 ? 2 : 1
+  const k = Math.floor(term.length / (max + 1))
+  const parts = Array.from({ length: max + 1 }, (_, i) => term.slice(i * k, i === max ? undefined : (i + 1) * k))
+  return (word: string) => {
+    if (word.includes(term)) return true
+    if (word.length < term.length - max || !parts.some((p) => word.includes(p))) return false
+    return Math.min(distance(word, term, max), word.length > term.length ? distance(word.slice(0, term.length), term, max) : max + 1) <= max
+  }
+}
+
+/**
+ * The answer for a query the prefix lookup found too little for, still from the index: parts of words first, and when that
+ * finds fewer than `enough` titles also words with a typo. Never scans the titles. null when the index isn't ready.
+ */
+export function searchLoose(idx: LibraryIndex, terms: string[], limit: number, enough = 6, cap = 8000): (Hits & { fuzzy: boolean }) | null {
+  const ix = searchIndexOf(idx)
+  if (!ix) return null
+  let hits = rankFound(idx, lookupBy(ix, terms, partOf, cap), terms, limit, false)
+  if (hits.channels.total + hits.movies.total + hits.series.total >= enough) return { ...hits, fuzzy: false }
+  hits = rankFound(idx, lookupBy(ix, terms, typoOf, cap), terms, limit, true)
+  return { ...hits, fuzzy: true }
 }
 
 /**

@@ -136,3 +136,41 @@ export function lookup(ix: SearchIndex, terms: string[], limit = 20_000): number
   })
   return out
 }
+
+/**
+ * Like `lookup`, but a query word may match any word for which `matcher(term)(word)` holds (a part of a word, a typo). Those are
+ * found by going through the *vocabulary* (a few hundred thousand distinct words for 500k titles), never through the titles:
+ * a query that matches nothing used to scan 500k titles for seconds.
+ */
+export function lookupBy(ix: SearchIndex, terms: string[], matcher: (term: string) => (word: string) => boolean, limit = 20_000): number[] {
+  if (!terms.length) return []
+  const groups = terms
+    .map((t) => {
+      const ok = matcher(t)
+      const ranks: number[] = []
+      let size = 0
+      for (let r = 0; r < ix.tokens.length; r++)
+        if (ok(ix.tokens[r])) {
+          ranks.push(r)
+          size += ix.start[r + 1] - ix.start[r]
+        }
+      // the exact word first: with a cap, its titles are the ones that survive
+      const at = ranks.findIndex((r) => ix.tokens[r] === t)
+      if (at > 0) ranks.unshift(...ranks.splice(at, 1))
+      return { ranks, size }
+    })
+    .sort((a, b) => a.size - b.size)
+  if (groups[0].size === 0) return []
+  const stamp = new Uint8Array(ix.size)
+  const out: number[] = []
+  groups.forEach((g, k) => {
+    for (const r of g.ranks)
+      for (let p = ix.start[r]; p < ix.start[r + 1] && out.length < limit; p++) {
+        const it = ix.items[p]
+        if (stamp[it] !== k) continue
+        stamp[it] = k + 1
+        if (k + 1 === groups.length) out.push(it)
+      }
+  })
+  return out
+}

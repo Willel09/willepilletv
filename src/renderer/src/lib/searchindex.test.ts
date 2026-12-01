@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createIndexBuilder, lookup } from './searchindex.ts'
+import { createIndexBuilder, lookup, lookupBy } from './searchindex.ts'
 
 const build = (keys: string[]) => {
   const b = createIndexBuilder(keys.length)
@@ -57,4 +57,19 @@ test('finishAsync builds the same index as finish, giving the screen turns in be
   assert.deepEqual([...b.start], [...a.start])
   assert.deepEqual([...b.items], [...a.items])
   assert.ok(turns > 0)
+})
+
+test('lookupBy: parts of words and typos come from the vocabulary, a query that matches nothing finds nothing at once', () => {
+  const ix = build(keys)
+  const part = (t: string) => (w: string) => w.includes(t)
+  // "atrix" is in the middle of "matrix": three titles
+  assert.deepEqual(lookupBy(ix, ['atrix'], part).sort(), [0, 1, 5])
+  // every word has to match, in any word of the title
+  assert.deepEqual(lookupBy(ix, ['atrix', 'rel'], part), [1])
+  assert.deepEqual(lookupBy(ix, ['zzzz', 'qqqq'], part), [])
+  // a matcher that allows one typo in "matrix"
+  const typo = (t: string) => (w: string) => w === t || (t.length === 6 && w.length === 6 && [...w].filter((c, i) => c === t[i]).length >= 5)
+  assert.deepEqual(lookupBy(ix, ['matrax'], typo).sort(), [0, 1, 5])
+  // the exact word's titles survive a cap
+  assert.equal(lookupBy(ix, ['man'], part, 1).length, 1)
 })

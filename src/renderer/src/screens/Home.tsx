@@ -8,6 +8,7 @@ import { Button, Spinner } from '../components/ui'
 import { nowNext } from '../lib/epg'
 import { cleanName } from '../lib/format'
 import { loadHome, saveHome } from '../lib/homecache'
+import { perfNow, perfSet } from '../lib/perf'
 import { forYouScore, newestScore, topMany, topRatedScore } from '../lib/recommend'
 import { softSpring } from '../lib/motion'
 import { hasNew, markSeen, seenOf } from '../lib/seen'
@@ -140,6 +141,10 @@ export default function Home() {
     return () => void (live = false)
   }, [idx, history, watchlist, favorites, covered, library, profile])
   const featured = rows?.featured ?? []
+  // the start's own stopwatch for Home: first rows on screen (Settings → Performance)
+  useEffect(() => {
+    if (rows && !perfNow().home) requestAnimationFrame(() => perfSet('home', performance.now()))
+  }, [!!rows]) // eslint-disable-line react-hooks/exhaustive-deps
   // needs a TMDB key (Settings); until then "For You" below picks by category
   const recommended = useRecommended(rows?.signals ?? [])
   const followed = useMemo(() => [...watchlist, ...favorites].filter((x): x is Show => x.kind === 'series'), [watchlist, favorites])
