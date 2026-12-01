@@ -138,10 +138,11 @@ export function PosterCard({ name, poster, rating, onClick, width = 176, badge, 
       art={poster}
       name={name}
       onClick={onClick}
+      // the rating is a dark pill, not a blurred one: every poster has one, and ~200 blurred pills on the Home screen were the main cost of scrolling it
       overlay={
         <>
           {!!rating && (
-            <span className="glass-thin absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white">
+            <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]">
               <Star className="size-3 fill-amber-300 text-amber-300" />
               {rating.toFixed(1)}
             </span>
@@ -165,7 +166,7 @@ export function PosterCard({ name, poster, rating, onClick, width = 176, badge, 
 export function ChannelTile({ name, logo, subtitle, onClick, width = 236, fav }: { name: string; logo?: string; subtitle?: string; onClick: () => void; width?: number | string; fav?: boolean }) {
   return (
     <CardShell
-      aspect="aspect-video glass-thin"
+      aspect="aspect-video bg-fg/8 shadow-[inset_0_0_0_1px_var(--glass-edge)]"
       width={width}
       art={logo}
       name={name}
