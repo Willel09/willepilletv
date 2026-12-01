@@ -30,6 +30,7 @@ function writeLocal(k: string, v: unknown) {
 }
 
 const key = (profile: string) => `lumen:home:${profile}`
+// the shape of the saved rows: leave it alone unless it changes, a new number makes the first start after an update cold again
 const VERSION = 1
 // a cache shows old rows: past this age it is cheaper to show a spinner than a week-old "Newest Movies"
 const MAX_AGE = 14 * 86400_000

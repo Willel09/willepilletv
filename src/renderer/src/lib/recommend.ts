@@ -39,6 +39,41 @@ export async function topMany<T>(lists: T[][], rows: { n: number; score: Score<T
   return best.map((b) => b.map((e) => e.x))
 }
 
+/** The same lists as topMany, but fed one title at a time (while the library is still being read from disk) */
+export function createTopMany<T>(rows: { n: number; score: Score<T> }[]) {
+  const best: Best<T>[] = rows.map(() => [])
+  return {
+    add(x: T) {
+      for (let r = 0; r < rows.length; r++) offer(best[r], rows[r].n, x, rows[r].score(x))
+    },
+    result: () => best.map((b) => b.map((e) => e.x))
+  }
+}
+
+/**
+ * Home's rows that need nothing but the titles (banner, newest movies and series, top rated), built while the library is read:
+ * the first start after an update has no saved rows yet, and a separate pass over 500k titles afterwards was a fifth of the wait.
+ * The personal rows (for you, because you watched) follow when Home has the whole library.
+ */
+export function createQuickRows(skip?: ((x: { name: string; group: string }) => boolean) | null) {
+  const t = createTopMany<Title>([
+    { n: 120, score: (x) => (x.poster ? x.added ?? 0 : null) }, // the banner picks from the well-rated ones among these
+    { n: 30, score: newestScore((x) => x.kind === 'movie') },
+    { n: 30, score: newestScore((x) => x.kind === 'series') },
+    { n: 30, score: topRatedScore }
+  ])
+  return {
+    add(x: Title) {
+      if (!skip?.(x)) t.add(x)
+    },
+    rows() {
+      const [recent, newMovies, newSeries, topRated] = t.result()
+      const rated = recent.filter((x) => (x.rating ?? 0) >= 6.5).slice(0, 40)
+      return { featured: (rated.length >= 6 ? rated : recent.slice(0, 40)).sort(() => Math.random() - 0.5).slice(0, 6), newMovies, newSeries, topRated }
+    }
+  }
+}
+
 /** Newest first; titles without artwork go last so rows look good */
 export const newestScore = (only?: (x: Title) => boolean) => (x: Title) => (only && !only(x) ? null : (x.poster ? 1e13 : 0) + (x.added ?? 0))
 export const newest = (xs: Title[], n = 30, only?: (x: Title) => boolean) => top([xs], n, newestScore(only))

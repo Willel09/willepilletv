@@ -142,6 +142,9 @@ export interface Programme {
 }
 
 /** Guide data keyed by Channel.id */
+/** `head` is the saved library without its lists (what it was prepared for, its counts) */
+export type LibraryPiece = (list: 'channels' | 'movies' | 'series', items: unknown[], last: boolean, head: Partial<Library>) => void
+
 export interface Epg {
   programmes: Record<string, Programme[]>
   updatedAt: number
@@ -337,7 +340,8 @@ export interface IptvApi {
   version: string
   getStore(): Promise<StoreShape>
   setStore<K extends keyof StoreShape>(key: K, value: StoreShape[K]): Promise<void>
-  getLibrary(): Promise<Library | null>
+  /** `onPiece` hears the pieces of the saved library as they are read (movies and series first, `last` on a list's final piece), so Home can start before the whole library is there */
+  getLibrary(onPiece?: LibraryPiece): Promise<Library | null>
   refreshLibrary(): Promise<Library>
   /** Windows: items [from, from + n) of a list of the library last returned by getLibrary/refreshLibrary */
   /** Stops a library refresh that's running; the library stays as it was */

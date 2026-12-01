@@ -73,31 +73,35 @@ function* mergeSteps<T extends Title>(items: T[]): Generator<number, T[]> {
     const t = items[i].tmdb
     if (k && t) idOf.set(k, idOf.has(k) && idOf.get(k) !== t ? 0 : t)
   }
-  // 2. group by TMDB id (any language) or by title
-  const byKey = new Map<string, T[]>()
-  const out: T[][] = []
+  // 2. group by TMDB id (any language) or by title. A title that has no copy is stored as itself, not in a one-item array
+  // (350k small arrays and a Map of them were most of the garbage this made on a TV)
+  const byKey = new Map<string, number>() // key -> position in `out`
+  const out: (T | T[])[] = []
   for (let i = 0; i < items.length; i++) {
     if (i % 250 === 249) yield 0.6 + (i / items.length) * 0.2
     const m = items[i]
     const t = m.tmdb || idOf.get(keys[i])
     // M3U series carry their episodes inside: merged, the other copies' episodes would be out of reach
     const k = m.kind === 'series' && !m.seriesId ? '' : t ? `t${t}` : keys[i] ? `k${keys[i]}` : ''
-    const list = k ? byKey.get(k) : undefined
-    if (list) list.push(m)
-    else {
-      const fresh = [m]
-      if (k) byKey.set(k, fresh)
-      out.push(fresh)
+    const at = k ? byKey.get(k) : undefined
+    if (at === undefined) {
+      if (k) byKey.set(k, out.length)
+      out.push(m)
+    } else {
+      const cur = out[at]
+      if (Array.isArray(cur)) cur.push(m)
+      else out[at] = [cur, m]
     }
   }
   const result: T[] = []
   for (let i = 0; i < out.length; i++) {
     if (i % 250 === 249) yield 0.8 + (i / out.length) * 0.2
-    const list = out[i]
-    if (list.length === 1) {
-      result.push(list[0])
+    const one = out[i]
+    if (!Array.isArray(one)) {
+      result.push(one)
       continue
     }
+    const list = one
     // a shared TMDB id is the same title for sure; by name, different years are different films (remakes)
     if (list.some((m) => m.tmdb)) {
       result.push(combine(list))

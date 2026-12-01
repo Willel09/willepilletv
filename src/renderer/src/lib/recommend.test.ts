@@ -24,3 +24,16 @@ test('top keeps the n best in one pass, ties in list order', async () => {
   assert.deepEqual(top([[{ s: 1, i: 'a' }, { s: 1, i: 'b' }, { s: 2, i: 'c' }]], 2, (x) => x.s).map((x) => x.i), ['c', 'a'])
   assert.deepEqual(top([[1, 2, 3]], 5, (x) => (x === 2 ? null : x)), [3, 1])
 })
+
+test('createQuickRows: the same newest / top rated titles as the separate passes, built one title at a time', async () => {
+  const { createQuickRows, newest, topRated } = await import('./recommend.ts')
+  const titles = Array.from({ length: 500 }, (_, i) => ({ kind: i % 3 ? ('movie' as const) : ('series' as const), id: 't' + i, sourceId: 's', name: 'T' + i, group: i % 7 === 0 ? 'Hidden' : 'g', poster: i % 5 ? 'p' : undefined, rating: (i * 37) % 10, added: 1000 + ((i * 131) % 500) })) as never[]
+  const q = createQuickRows((x) => x.group === 'Hidden')
+  for (const t of titles) q.add(t)
+  const r = q.rows()
+  const visible = (titles as { group: string }[]).filter((t) => t.group !== 'Hidden') as never[]
+  assert.deepEqual(r.newMovies.map((x: { id: string }) => x.id), newest(visible, 30, (x) => x.kind === 'movie').map((x: { id: string }) => x.id))
+  assert.deepEqual(r.newSeries.map((x: { id: string }) => x.id), newest(visible, 30, (x) => x.kind === 'series').map((x: { id: string }) => x.id))
+  assert.deepEqual(r.topRated.map((x: { id: string }) => x.id), topRated([visible], 30).map((x: { id: string }) => x.id))
+  assert.ok(r.featured.length === 6 && r.featured.every((x: { group: string; poster?: string }) => x.group !== 'Hidden' && x.poster))
+})

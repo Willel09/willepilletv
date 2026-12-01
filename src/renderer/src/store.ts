@@ -1,5 +1,7 @@
 import { shareTitles } from './lib/epgshare'
+import { loadHome } from './lib/homecache'
 import { memoAsync } from './lib/memo'
+import { createQuickRows } from './lib/recommend'
 import { create } from 'zustand'
 import { mergeMovies } from '../../shared/core/dedupe'
 import { xtStreamUrl } from '../../shared/core/xtream'
@@ -18,6 +20,7 @@ import {
   type HistoryEntry,
   type Item,
   type Library,
+  type LibraryPiece,
   type Movie,
   type Profile,
   type ProfileLists,
@@ -62,6 +65,8 @@ export interface PlayRequest {
 interface State extends StoreShape {
   booted: boolean
   library: Library | null
+  /** Home's rows built while the saved library was read, for a start that has no saved rows (see createQuickRows) */
+  quickRows: { featured: Movie[]; newMovies: Movie[]; newSeries: Show[]; topRated: Movie[] } | null
   /** the saved library is being read from the device (up to a second for 500k titles): screens say so instead of "no channels" */
   libraryLoading: boolean
   epg: Epg | null
@@ -95,6 +100,7 @@ export const useApp = create<State>(() => ({
   booted: false,
   library: null,
   libraryLoading: true,
+  quickRows: null,
   epg: null,
   loading: false,
   progress: '',
@@ -260,9 +266,20 @@ export async function boot() {
     api.downloads.list().then((downloads) => set({ downloads }), () => {})
   }
   // a cache that can't be read must not stop the app: say so, then sync and reload from the sources as usual
+  // no saved Home rows (the first start after an update, a new profile): build the first ones while the library is being read
+  const wantQuick = !loadHome(active)
+  let quick: ReturnType<typeof createQuickRows> | undefined
+  let listsDone = 0
+  const onPiece: LibraryPiece = (list, items, last, head) => {
+    if (!wantQuick || list === 'channels') return
+    // a library prepared for these settings (TVs, phones) has its hidden titles removed already
+    quick ??= createQuickRows(head.prepared && head.prepared === preparedFor(s.settings) ? null : hiddenFilter(s.settings))
+    for (const x of items as (Movie | Show)[]) quick.add(x)
+    if (last && ++listsDone === 2) set({ quickRows: quick.rows() as State['quickRows'] })
+  }
   const library = await api
-    .getLibrary()
-    .then(whole)
+    .getLibrary(onPiece)
+    .then((lib) => whole(lib, onPiece))
     .catch((e: Error) => (toast(`Couldn't open the saved library: ${e.message}`), null))
   set({ library, libraryLoading: false })
   relinkSaved()
@@ -285,16 +302,34 @@ export async function boot() {
 }
 
 /** Windows hands the library over in pieces (see library:part), so the window keeps answering clicks meanwhile */
-async function whole(lib: Library | null): Promise<Library | null> {
+async function whole(lib: Library | null, onPiece?: LibraryPiece): Promise<Library | null> {
   if (!lib?.parts || !api.libraryPart) return lib
   try {
-    return await pieces(lib)
+    return await pieces(lib, onPiece)
   } catch (e) {
     // a newer library replaced this one mid-transfer (a refresh finished): fetch that one instead
-    if (/STALE/.test((e as Error).message)) return whole(await api.getLibrary())
+    if (/STALE/.test((e as Error).message)) return whole(await api.getLibrary(), onPiece)
     throw e
   }
 }
+async function pieces(lib: Library, onPiece?: LibraryPiece) {
+  const parts = lib.parts!
+  // movies and series first (see createQuickRows)
+  for (const k of ['movies', 'series', 'channels'] as const) {
+    const all: unknown[] = []
+    while (all.length < parts[k]) {
+      const part = JSON.parse(await api.libraryPart!(k, all.length, parts.gen)) as unknown[]
+      if (!part.length) break
+      for (const x of part) all.push(x)
+      onPiece?.(k, part, all.length >= parts[k], lib)
+    }
+    if (!parts[k]) onPiece?.(k, [], true, lib)
+    ;(lib[k] as unknown[]) = all
+  }
+  delete lib.parts
+  return lib
+}
+
 /** Windows hands the guide over in pieces too (see epg:part): a million programmes as one message froze the window for a second or more */
 async function wholeEpg(epg: Epg | null, retry = true): Promise<Epg | null> {
   if (!epg?.parts || !api.epgPart) return epg
@@ -313,20 +348,6 @@ async function wholeEpg(epg: Epg | null, retry = true): Promise<Epg | null> {
     if (retry && /STALE/.test((e as Error).message)) return wholeEpg(await api.getEpg(), false)
     throw e
   }
-}
-async function pieces(lib: Library) {
-  const parts = lib.parts!
-  for (const k of ['channels', 'movies', 'series'] as const) {
-    const all: unknown[] = []
-    while (all.length < parts[k]) {
-      const part = JSON.parse(await api.libraryPart!(k, all.length, parts.gen)) as unknown[]
-      if (!part.length) break
-      for (const x of part) all.push(x)
-    }
-    ;(lib[k] as unknown[]) = all
-  }
-  delete lib.parts
-  return lib
 }
 
 /** Sources changed while a refresh was running load again when it's done (see serial), or the new source would be missing */

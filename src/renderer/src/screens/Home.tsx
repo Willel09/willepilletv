@@ -67,6 +67,13 @@ export default function Home() {
   const libraryLoading = useApp((s) => s.libraryLoading)
   const hero = useRef<{ idx: unknown; items: Title[] } | null>(null)
   const savedHero = useRef<Title[] | undefined>(rows?.featured)
+  // no saved rows: the ones built while the library was being read stand in until Home has the whole library
+  const quick = useApp((s) => s.quickRows)
+  useEffect(() => {
+    if (!quick) return
+    savedHero.current ??= quick.featured
+    setRows((r) => r ?? { ...quick, last: undefined, forYou: [], similar: [], signals: [], fresh: [] })
+  }, [quick])
   // Home stays mounted under the player. The history changes with every channel zap and every 15 s of a film, and each
   // change re-scans the whole library: on a TV that froze the picture. Scanned again when the player closes.
   const covered = useApp((s) => !!s.player && !s.playerMini)

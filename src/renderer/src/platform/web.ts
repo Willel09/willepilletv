@@ -9,7 +9,7 @@ import { HTTP_HINT, type GetStream } from '../../../shared/core/net'
 import { xtreamInfo } from '../../../shared/core/xtream'
 import { probeStream } from '../../../shared/core/probe'
 import { pullFile } from '../lib/sync'
-import { DEFAULT_SETTINGS, STORE_DEFAULTS, type Epg, type IptvApi, type Programme, type Library, type StoreShape, type UpdateState } from '../../../shared/types'
+import { DEFAULT_SETTINGS, STORE_DEFAULTS, type Epg, type IptvApi, type LibraryPiece, type Programme, type Library, type StoreShape, type UpdateState } from '../../../shared/types'
 
 declare const __APP_VERSION__: string
 /** Set by the TV/web OTA loader (public/boot.js) */
@@ -66,17 +66,23 @@ async function putBig(key: string, value: object, lists: string[], cut: (name: s
   await idb('put', key, head)
 }
 
-async function getBig<T>(key: string): Promise<T | null> {
+async function getBig<T>(key: string, onPiece?: LibraryPiece): Promise<T | null> {
   const head = await idb<Record<string, unknown> & Parts>('get', key)
   if (!head?.__parts) return head as T | null // also values saved whole by older versions
   const { __parts, ...out } = head
-  for (const [name, n] of Object.entries(__parts)) {
+  // movies and series first: Home is built from them while the channels are still being read
+  const rank = (name: string) => ['movies', 'series'].indexOf(name) + 1 || 9
+  for (const [name, n] of Object.entries(__parts).sort((a, b) => rank(a[0]) - rank(b[0]))) {
     const pieces: unknown[][] = []
+    const items = name === 'channels' || name === 'movies' || name === 'series'
+    // (one transaction for all pieces, or the next piece fetched ahead, were both slower: tried at 500k titles)
     for (let i = 0; i < n; i++) {
       const piece = await idb<unknown[]>('get', `${key}:${name}:${i}`)
       if (!piece) return null
       pieces.push(piece)
+      if (items) onPiece?.(name as 'movies', piece, i === n - 1, out as Partial<Library>)
     }
+    if (n === 0 && items) onPiece?.(name as 'movies', [], true, out as Partial<Library>)
     out[name] = pieces.flat()
   }
   return out as T
@@ -197,9 +203,13 @@ const getStream: GetStream = async (url, onText, timeoutMs = 300_000) => {
     await new Promise((r) => setTimeout(r, 0))
     busy = performance.now()
   }
+  // (the first pieces are small and grow: the parser's code is still cold then, and a first 64 KB piece took 200 ms on a TV-like CPU)
+  let size = 2048
   const feed = async (text: string) => {
-    for (let i = 0; i < text.length; i += 65536) {
-      onText(text.slice(i, i + 65536))
+    for (let i = 0; i < text.length; ) {
+      onText(text.slice(i, i + size))
+      i += size
+      size = Math.min(size * 2, 65536)
       await breathe()
     }
   }
@@ -294,7 +304,7 @@ export function createWebApi(): IptvApi {
       return out
     },
     setStore: async (k, v) => localStorage.setItem(`lumen:${k}`, JSON.stringify(v)),
-    getLibrary: async () => (library ??= shareStrings(await getBig<Library>('library'))),
+    getLibrary: async (onPiece) => (library ??= shareStrings(await getBig<Library>('library', onPiece))),
     cancelRefresh: () => stop.abort(),
     refreshLibrary: async () => {
       stop = new AbortController()
