@@ -89,6 +89,13 @@ export function Field({ label, hint, ...rest }: InputHTMLAttributes<HTMLInputEle
 
 export const Spinner = ({ className = 'size-5' }: { className?: string }) => <Loader2 className={`animate-spin ${className}`} />
 
+/** shown instead of "nothing here" while the saved library is still being read from the device */
+export const Loading = () => (
+  <div className="grid h-full place-items-center text-fg/60">
+    <div className="glass flex items-center gap-3 rounded-full px-6 py-3"><Spinner /> Loading your library…</div>
+  </div>
+)
+
 export function Empty({ icon, title, text, children }: { icon: ReactNode; title: string; text?: string; children?: ReactNode }) {
   return (
     <div className="grid h-full place-items-center p-10 text-center">

@@ -81,19 +81,30 @@ async function getBig<T>(key: string): Promise<T | null> {
 }
 
 /** Read back from IndexedDB, every item has its own copy of "movie", its category and source id
-    (~30 MB across 600k items). Share them again. */
+    (~30 MB across 600k items). Share them again, in slices after the library is already on screen
+    (done in one go it was ~260 ms of the start with 500k titles). */
 function shareStrings(lib: Library | null) {
   if (!lib) return lib
   const pool = new Map<string, string>()
   const one = (s: string) => pool.get(s) ?? (pool.set(s, s), s)
-  for (const list of [lib.channels, lib.movies, lib.series] as unknown as { kind: string; sourceId: string; group: string; ext?: string; year?: string }[][])
-    for (const x of list) {
+  const lists = [lib.channels, lib.movies, lib.series] as unknown as { kind: string; sourceId: string; group: string; ext?: string; year?: string }[][]
+  const SLICE = 15_000
+  let l = 0
+  let i = 0
+  const step = () => {
+    const list = lists[l]
+    for (const end = Math.min(i + SLICE, list.length); i < end; i++) {
+      const x = list[i]
       x.kind = one(x.kind)
       x.sourceId = one(x.sourceId)
       x.group = one(x.group)
       if (x.ext) x.ext = one(x.ext)
       if (x.year) x.year = one(x.year)
     }
+    if (i >= list.length) (l++, (i = 0))
+    if (l < lists.length) setTimeout(step, 30)
+  }
+  setTimeout(step, 1500)
   return lib
 }
 

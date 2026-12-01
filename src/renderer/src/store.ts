@@ -60,6 +60,8 @@ export interface PlayRequest {
 interface State extends StoreShape {
   booted: boolean
   library: Library | null
+  /** the saved library is being read from the device (up to a second for 500k titles): screens say so instead of "no channels" */
+  libraryLoading: boolean
   epg: Epg | null
   loading: boolean
   progress: string
@@ -90,6 +92,7 @@ export const useApp = create<State>(() => ({
   ...STORE_DEFAULTS,
   booted: false,
   library: null,
+  libraryLoading: true,
   epg: null,
   loading: false,
   progress: '',
@@ -249,14 +252,16 @@ export async function boot() {
     api.downloads.list().then((downloads) => set({ downloads }), () => {})
   }
   // a cache that can't be read must not stop the app: say so, then sync and reload from the sources as usual
-  const [library, epg] = await Promise.all([
-    api
-      .getLibrary()
-      .then(whole)
-      .catch((e: Error) => (toast(`Couldn't open the saved library: ${e.message}`), null)),
-    api.getEpg().catch(() => null)
-  ])
-  set({ library, epg })
+  // the guide is read next to the library, not before it: the library puts Home on screen, the guide only fills in "on now"
+  const epgRead = api.getEpg().catch(() => null)
+  void epgRead.then((epg) => epg && !get().epg && set({ epg }))
+  const library = await api
+    .getLibrary()
+    .then(whole)
+    .catch((e: Error) => (toast(`Couldn't open the saved library: ${e.message}`), null))
+  set({ library, libraryLoading: false })
+  const epg = await epgRead
+  if (!get().epg) set({ epg })
   relinkSaved()
   startSync()
   // the guide only covers the next hours (12 on TVs): keep it fresh while the app stays open

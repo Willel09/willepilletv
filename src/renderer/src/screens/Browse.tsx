@@ -4,8 +4,9 @@ import type { Movie, Show } from '../../../shared/types'
 import { PosterCard } from '../components/Cards'
 import { CategorySidebar } from '../components/CategorySidebar'
 import { PosterGrid } from '../components/PosterGrid'
-import { Empty, Segmented } from '../components/ui'
+import { Empty, Loading, Segmented } from '../components/ui'
 import { matchScore, words } from '../lib/search'
+import { matchingTitles } from '../lib/searchRuntime'
 import { listsOf, openDetail, setGroup, toggleWatchlist, useApp, useIndex } from '../store'
 import { ALL, FAV } from './Live'
 
@@ -22,6 +23,7 @@ function sorted<T>(list: T[], cmp: (a: T, b: T) => number): T[] {
 
 /** Movies and Series share one browse screen: category sidebar + sortable virtual poster grid */
 export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
+  const loadingLib = useApp((s) => s.libraryLoading)
   const idx = useIndex()
   const favs = useApp((s) => s.favorites)
   const watchlist = useApp((s) => s.watchlist)
@@ -65,13 +67,21 @@ export default function Browse({ kind }: { kind: 'movies' | 'series' }) {
     else list = groups.find((g) => g.name === group)?.items ?? []
     const terms = words(dq).split(' ').filter(Boolean)
     if (seen) list = list.filter((m) => !seen.has(m.id) && !(m as Movie).versions?.some((v) => seen.has(v.id)))
-    if (terms.length) list = list.filter((it) => matchScore(idx.key(it), terms) !== null)
+    if (terms.length) {
+      // a big category is filtered from the search index (titles whose words start with the typed ones); small lists are just scanned
+      const hits = list.length > 3000 ? matchingTitles(idx, kind, terms) : null
+      if (hits) {
+        const inGroup = group === ALL || group === RECENT ? () => true : (x: Movie | Show) => x.group === group || !!x.groups?.includes(group)
+        list = hits.filter(inGroup)
+      } else list = list.filter((it) => matchScore(idx.key(it), terms) !== null)
+    }
     if (group === RECENT) return list
     if (sort === 'added') return sorted(list, (a, b) => (b.added ?? 0) - (a.added ?? 0))
     if (sort === 'az') return sorted(list, (a, b) => collator.compare(a.name, b.name))
     return sorted(list, (a, b) => (b.rating ?? 0) - (a.rating ?? 0))
   }, [all, groups, favs, watchlist, customLists, group, sort, itemKind, dq, idx, seen])
 
+  if (!all.length && loadingLib) return <Loading />
   if (!all.length)
     return (
       <Empty

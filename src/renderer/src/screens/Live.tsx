@@ -5,7 +5,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Channel } from '../../../shared/types'
 import { CategorySidebar } from '../components/CategorySidebar'
 import { Img } from '../components/Img'
-import { Button, Empty, IconButton, Segmented } from '../components/ui'
+import { Button, Empty, IconButton, Loading, Segmented } from '../components/ui'
 import { nowNext, useNow } from '../lib/epg'
 import { cleanName, clock } from '../lib/format'
 import { softSpring } from '../lib/motion'
@@ -156,6 +156,7 @@ function ChannelInfo({ channel, channels }: { channel?: Channel; channels: Chann
 }
 
 export default function Live() {
+  const loadingLib = useApp((s) => s.libraryLoading)
   const idx = useIndex()
   const favs = useApp((s) => s.favorites)
   const { channels, group } = useChannels()
@@ -175,6 +176,7 @@ export default function Live() {
     setAmbient(c.logo)
   }
 
+  if (!idx.channels.length && loadingLib) return <Loading />
   if (!idx.channels.length) return <Empty icon={<Tv className="size-8" />} title="No live channels" text="Add an M3U playlist or Xtream Codes account in Settings." />
 
   return (

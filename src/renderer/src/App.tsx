@@ -8,6 +8,7 @@ import { Toast } from './components/Toast'
 import { cleanName, clock } from './lib/format'
 import { initSpatialNav } from './lib/nav'
 import { remindersSupported, takeDue } from './lib/reminders'
+import { prepareSearch } from './lib/searchRuntime'
 import { startSessionNote } from './lib/session'
 import { initTvKeys } from './lib/tv'
 import { initTvInputs } from './lib/tvinput'
@@ -79,6 +80,15 @@ export default function App() {
   }, [full])
   const hide = covered ? { visibility: 'hidden' as const } : undefined
   const tvAway = covered && api.device === 'tv'
+
+  // the search index is built in the background a moment after the library is there (never while a film plays)
+  const library = useApp((s) => s.library)
+  const hiddenWords = useApp((s) => `${s.settings.hiddenGroups}|${s.settings.removeBs}`)
+  useEffect(() => {
+    if (!library) return
+    const id = setTimeout(() => prepareSearch(index()), 2500)
+    return () => clearTimeout(id)
+  }, [library, hiddenWords])
 
   // an app the TV killed leaves no error: this note tells the next start what it was doing (see lib/session.ts)
   useEffect(

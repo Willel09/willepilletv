@@ -7,6 +7,7 @@ import { Row } from '../components/Row'
 import { Button, Spinner } from '../components/ui'
 import { nowNext } from '../lib/epg'
 import { cleanName } from '../lib/format'
+import { loadHome, saveHome } from '../lib/homecache'
 import { forYouScore, newestScore, topMany, topRatedScore } from '../lib/recommend'
 import { softSpring } from '../lib/motion'
 import { hasNew, markSeen, seenOf } from '../lib/seen'
@@ -59,13 +60,19 @@ export default function Home() {
   // Curated rows (not one row per category), all computed in one pass over the library with breaks for the
   // screen in between: on a TV with 500k titles, separate passes froze the remote for seconds
   type Title = Movie | Show
-  const [rows, setRows] = useState<{ featured: Title[]; forYou: Title[]; newMovies: Title[]; newSeries: Title[]; topRated: Title[]; last?: Title; similar: Title[]; signals: Title[]; fresh: Show[] } | null>(null)
+  type Rows = { featured: Title[]; forYou: Title[]; newMovies: Title[]; newSeries: Title[]; topRated: Title[]; last?: Title; similar: Title[]; signals: Title[]; fresh: Show[] }
+  // the rows of the last session, until the library is read and they have been built again (see lib/homecache.ts)
+  const [rows, setRows] = useState<Rows | null>(() => loadHome<Title>(profile) as Rows | null)
+  const library = useApp((s) => s.library)
+  const libraryLoading = useApp((s) => s.libraryLoading)
   const hero = useRef<{ idx: unknown; items: Title[] } | null>(null)
+  const savedHero = useRef<Title[] | undefined>(rows?.featured)
   // Home stays mounted under the player. The history changes with every channel zap and every 15 s of a film, and each
   // change re-scans the whole library: on a TV that froze the picture. Scanned again when the player closes.
   const covered = useApp((s) => !!s.player && !s.playerMini)
   useEffect(() => {
-    if (covered) return
+    // no library yet (still being read): the saved rows stay, scanning an empty library would replace them with nothing
+    if (covered || !library) return
     let live = true
     void (async () => {
       // look up only the (at most 300) titles in the history, not a table of the whole library
@@ -114,11 +121,17 @@ export default function Home() {
       fresh.sort((a, b) => (b.added ?? 0) - (a.added ?? 0))
       if (!live) return
       // the hero only reshuffles when the library changes, not every time the history does
-      if (hero.current?.idx !== idx) hero.current = { idx, items: (featRated.length >= 6 ? featRated : featAny).sort(() => Math.random() - 0.5).slice(0, 6) }
-      setRows({ featured: hero.current.items, forYou, newMovies, newSeries, topRated, last, similar, signals: [...watched, ...saved].slice(0, 6), fresh: fresh.slice(0, 30) })
+      // (the first time after a start it keeps the ones already on screen from the saved rows, so the banner doesn't change under you;
+      // what is saved for the next start is a fresh pick)
+      const pick = (featRated.length >= 6 ? featRated : featAny).sort(() => Math.random() - 0.5).slice(0, 6)
+      if (hero.current?.idx !== idx) hero.current = { idx, items: savedHero.current?.length ? savedHero.current : pick }
+      savedHero.current = undefined
+      const built: Rows = { featured: hero.current.items, forYou, newMovies, newSeries, topRated, last, similar, signals: [...watched, ...saved].slice(0, 6), fresh: fresh.slice(0, 30) }
+      setRows(built)
+      saveHome(profile, { ...built, featured: pick })
     })()
     return () => void (live = false)
-  }, [idx, history, watchlist, favorites, covered])
+  }, [idx, history, watchlist, favorites, covered, library, profile])
   const featured = rows?.featured ?? []
   // needs a TMDB key (Settings); until then "For You" below picks by category
   const recommended = useRecommended(rows?.signals ?? [])
@@ -143,10 +156,10 @@ export default function Home() {
   }, [idx, favorites, epg])
 
   if (!sources.length) return <Welcome />
-  if (!idx.channels.length && !idx.movies.length && !idx.series.length && !watchlist.length && !favorites.length && !history.length)
+  if (!rows && !idx.channels.length && !idx.movies.length && !idx.series.length && !watchlist.length && !favorites.length && !history.length)
     return (
       <div className="grid h-full place-items-center text-fg/60">
-        {loading ? (
+        {loading || libraryLoading ? (
           <div className="glass flex items-center gap-3 rounded-full px-6 py-3"><Spinner /> Loading your library…</div>
         ) : (
           <div className="text-center">

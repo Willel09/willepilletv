@@ -1,0 +1,110 @@
+// An inverted index for title search: every word of every title, sorted, with the titles it occurs in. A query word is
+// looked up by prefix with a binary search, so finding the titles that match is proportional to the answer, not to the
+// size of the library (500k titles: tens of milliseconds, where scanning them all took seconds).
+// Typed arrays keep it small: about 4 bytes per word occurrence, instead of a string per title.
+
+export interface SearchIndex {
+  /** number of titles indexed */
+  size: number
+  /** every distinct word, sorted */
+  tokens: string[]
+  /** postings of token r are items[start[r] .. start[r + 1]) */
+  start: Int32Array
+  items: Int32Array
+}
+
+/** Collects (word, title) pairs a little at a time, then sorts them into an index with finish() */
+export function createIndexBuilder(size: number) {
+  const ids = new Map<string, number>()
+  let word = new Int32Array(Math.max(1024, size * 4))
+  let item = new Int32Array(word.length)
+  let n = 0
+  return {
+    /** `key` is the title's normalised words, separated by single spaces */
+    add(i: number, key: string) {
+      let last = -1
+      let from = 0
+      for (let p = 0; p <= key.length; p++) {
+        if (p < key.length && key.charCodeAt(p) !== 32) continue
+        if (p > from) {
+          const t = key.slice(from, p)
+          let id = ids.get(t)
+          if (id === undefined) ids.set(t, (id = ids.size))
+          if (id !== last) {
+            // (the same word twice in a row adds nothing; further repeats are removed in finish())
+            if (n === word.length) {
+              const w = new Int32Array(n * 2)
+              const it = new Int32Array(n * 2)
+              w.set(word)
+              it.set(item)
+              word = w
+              item = it
+            }
+            word[n] = id
+            item[n++] = i
+            last = id
+          }
+        }
+        from = p + 1
+      }
+    },
+    finish(): SearchIndex {
+      const tokens = [...ids.keys()]
+      const rankOf = new Int32Array(tokens.length) // id -> position in sorted order
+      const order = tokens.map((_, i) => i).sort((a, b) => (tokens[a] < tokens[b] ? -1 : tokens[a] > tokens[b] ? 1 : 0))
+      order.forEach((id, r) => (rankOf[id] = r))
+      const start = new Int32Array(tokens.length + 1)
+      for (let k = 0; k < n; k++) start[rankOf[word[k]] + 1]++
+      for (let r = 0; r < tokens.length; r++) start[r + 1] += start[r]
+      const fill = start.slice(0, tokens.length)
+      const items = new Int32Array(n)
+      for (let k = 0; k < n; k++) items[fill[rankOf[word[k]]]++] = item[k]
+      return { size, tokens: order.map((id) => tokens[id]), start, items }
+    }
+  }
+}
+
+/** First token >= t */
+function lower(tokens: string[], t: string): number {
+  let lo = 0
+  let hi = tokens.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (tokens[mid] < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/**
+ * The titles in which every query word is the start of some word (so "spid man" finds "Spider-Man"), at most `limit` of them.
+ * Whole-word hits come first when there are more than `limit`.
+ */
+export function lookup(ix: SearchIndex, terms: string[], limit = 20_000): number[] {
+  if (!terms.length) return []
+  // each term's range of tokens that start with it, the narrowest first (it decides how much work the rest is)
+  const ranges = terms
+    .map((t) => {
+      const lo = lower(ix.tokens, t)
+      const hi = lower(ix.tokens, t + '￿')
+      return { lo, hi, size: ix.start[hi] - ix.start[lo], exact: ix.tokens[lo] === t ? lo : -1 }
+    })
+    .sort((a, b) => a.size - b.size)
+  if (ranges[0].size === 0) return []
+  const stamp = new Uint8Array(ix.size) // how many terms an item has matched so far
+  const out: number[] = []
+  const pass = (k: number, r: number) => {
+    for (let p = ix.start[r]; p < ix.start[r + 1] && out.length < limit; p++) {
+      const it = ix.items[p]
+      if (stamp[it] !== k) continue // missed an earlier term, or already counted for this one
+      stamp[it] = k + 1
+      if (k + 1 === ranges.length) out.push(it)
+    }
+  }
+  ranges.forEach((g, k) => {
+    // the exact word first: with a cap, its titles are the ones that survive
+    const rs = g.exact >= 0 ? [g.exact, ...Array.from({ length: g.hi - g.lo }, (_, j) => g.lo + j).filter((r) => r !== g.exact)] : Array.from({ length: g.hi - g.lo }, (_, j) => g.lo + j)
+    for (const r of rs) pass(k, r)
+  })
+  return out
+}

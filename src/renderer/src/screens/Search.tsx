@@ -4,6 +4,7 @@ import { ChannelTile, PosterCard } from '../components/Cards'
 import { Row } from '../components/Row'
 import { nowNext } from '../lib/epg'
 import { rankAsync, words, type Ranked } from '../lib/search'
+import { searchFast } from '../lib/searchRuntime'
 import type { Channel, Movie, Show } from '../../../shared/types'
 import { api, openDetail, playChannel, useApp, useIndex } from '../store'
 
@@ -47,6 +48,9 @@ export default function Search() {
     const terms = words(q).split(' ').filter(Boolean)
     if (!terms.length) return setResults(null), setBusy(false)
     let stale = false
+    // with the index ready, the answer is there in milliseconds: no slices, no wait
+    const fast = searchFast(idx, terms, LIMIT)
+    if (fast) return setResults({ ...fast, fuzzy: false }), setBusy(false)
     setBusy(true)
     const timer = setTimeout(async () => {
       const cancelled = () => stale
