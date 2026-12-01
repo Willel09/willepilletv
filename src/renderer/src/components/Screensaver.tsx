@@ -207,7 +207,8 @@ function Wall({ titles }: { titles: Title[] }) {
   const SPOTS = ['items-center justify-center', 'items-start justify-start pl-[8%] pt-[10%]', 'items-end justify-end pr-[8%] pb-[10%]', 'items-start justify-end pr-[8%] pt-[10%]', 'items-end justify-start pl-[8%] pb-[10%]']
   return (
     <>
-      <div className={`absolute inset-0 flex gap-4 px-4 ${TV ? '' : '-rotate-6 scale-[1.35]'}`}>
+      {/* (an inline transform: Tailwind's rotate and scale utilities use properties a 2021 TV can't parse) */}
+      <div className="absolute inset-0 flex gap-4 px-4" style={TV ? undefined : { transform: 'rotate(-6deg) scale(1.35)' }}>
         {columns.map((col, k) => (
           <div key={k} className="min-w-0 flex-1 overflow-hidden">
             <div className={`${k % 2 ? 'ss-down' : 'ss-up'} flex flex-col gap-4`} style={{ ['--ss-time' as string]: `${110 + k * 17}s` }}>
