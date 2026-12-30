@@ -100,6 +100,17 @@ export function keepInView(el: HTMLElement) {
   }
 }
 
+/** Scrolled out of a list that focus is not in: it has a position on the page but nothing of it is on screen */
+function clipped(el: HTMLElement, r: DOMRect, from: Element) {
+  for (let p = el.parentElement; p && !p.contains(from); p = p.parentElement) {
+    const cs = getComputedStyle(p)
+    if (!/auto|scroll|hidden/.test(cs.overflowX + cs.overflowY)) continue
+    const c = p.getBoundingClientRect()
+    if (r.bottom <= c.top + 1 || r.top >= c.bottom - 1 || r.right <= c.left + 1 || r.left >= c.right - 1) return true
+  }
+  return false
+}
+
 export function initSpatialNav() {
   const tv = () => document.documentElement.dataset.device === 'tv'
   // where focus was outside any overlay, to return to it when the overlay closes
@@ -144,7 +155,7 @@ export function initSpatialNav() {
 
     const items = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el !== active && el.tabIndex >= 0)
     const rect = new Map(items.map((el) => [el, el.getBoundingClientRect()]))
-    const shown = (el: HTMLElement) => { const r = rect.get(el)!; return r.width > 0 && r.height > 0 }
+    const shown = (el: HTMLElement) => { const r = rect.get(el)!; return r.width > 0 && r.height > 0 && !clipped(el, r, active) }
     for (let i = items.length - 1; i >= 0; i--) if (!shown(items[i])) items.splice(i, 1)
     const ok = new Set(items)
     // A group (category list, info panel) counts as one target and is entered at its entry point or where
@@ -158,7 +169,19 @@ export function initSpatialNav() {
       else if (!groups.has(g)) groups.add(g), targets.push({ el, group: g })
     }
     const from = active.getBoundingClientRect()
-    const i = pick(from, targets.map((t) => (t.group ? t.group.getBoundingClientRect() : rect.get(t.el)!)), dir)
+    const boxes = targets.map((t) => (t.group ? t.group.getBoundingClientRect() : rect.get(t.el)!))
+    // Down never slips sideways into a list or panel beside the page (the last row would jump to the categories)
+    if (dir === 'down') for (let j = targets.length - 1; j >= 0; j--) {
+      const crosses = targets[j].group || (here && !here.contains(targets[j].el))
+      if (crosses && score(from, boxes[j], dir)?.side) targets.splice(j, 1), boxes.splice(j, 1)
+    }
+    // Up/Down stay in the page that scrolls while it has more that way: rows scrolled far above are still nearer
+    // than the menu bar
+    let page = dir === 'up' || dir === 'down' ? active.parentElement : null
+    while (page && !(/auto|scroll/.test(getComputedStyle(page).overflowY) && page.scrollHeight > page.clientHeight + 1)) page = page.parentElement
+    const inPage = page ? targets.map((_, j) => j).filter((j) => page!.contains(targets[j].el)) : []
+    let i = inPage[pick(from, inPage.map((j) => boxes[j]), dir)] ?? -1
+    if (i < 0) i = pick(from, boxes, dir)
     if (i < 0) return
     let best = targets[i].el
     const g = targets[i].group
@@ -184,18 +207,32 @@ export function initSpatialNav() {
   const mo = new MutationObserver(() => {
     // only when the focused element was removed (an overlay closed), not after a deliberate blur
     if (!tv() || document.activeElement !== document.body || !lastFocused || lastFocused.isConnected) return
-    lastFocused = null
+    // lastFocused stays until focus lands somewhere: a closing player is still on the page for a moment
     const scopes = document.querySelectorAll<HTMLElement>('[data-nav-scope]')
     const top = scopes[scopes.length - 1]
     // back to where you were on the layer that is now on top (e.g. Play on the film page), or on the page
     const back = top ? lastIn.get(top) ?? top.querySelector<HTMLElement>('[data-nav-default]:not([disabled])') : lastOutside
     if (back?.isConnected && visible(back)) back.focus({ preventScroll: true })
+    else if (!top && lastOutside && !rebuilt) rebuilt = window.setTimeout(findAgain, 250)
   })
+  // TVs drop the page while a film plays and build it again afterwards: look for the same thing on the new page
+  let rebuilt = 0
+  const findAgain = () => {
+    rebuilt = 0
+    const main = document.querySelector('main')
+    if (document.activeElement !== document.body || !lastOutside || !main) return
+    const all = [...main.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(visible)
+    const back = all.find((el) => el.textContent === lastOutside!.textContent) ?? main.querySelector<HTMLElement>('[data-nav-entry]') ?? all[0]
+    if (!back) return
+    back.focus({ preventScroll: true })
+    keepInView(back)
+  }
   mo.observe(document.body, { childList: true, subtree: true })
   window.addEventListener('keydown', onKey)
   window.addEventListener('focusin', onFocus)
   return () => {
     mo.disconnect()
+    clearTimeout(rebuilt)
     window.removeEventListener('keydown', onKey)
     window.removeEventListener('focusin', onFocus)
   }

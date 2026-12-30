@@ -55,7 +55,7 @@ interface CardShellProps {
 function PlainCard({ aspect, width, art, name, contain, onClick, footer, overlay, className = '', onKeyDown }: CardShellProps) {
   return (
     <button className={`card group relative shrink-0 text-left ${className}`} style={{ width }} onClick={onClick} onKeyDown={onKeyDown}>
-      <div className={`relative overflow-hidden rounded-[22px] bg-[var(--card-bg)] ${aspect}`}>
+      <div className={`card-art relative overflow-hidden rounded-[22px] bg-[var(--card-bg)] ${aspect}`}>
         <Img src={art} name={name} contain={contain} className={`size-full ${contain ? 'p-[14%]' : ''}`} />
         {overlay}
       </div>

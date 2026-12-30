@@ -502,7 +502,7 @@ export default function Settings() {
                   key={t.id}
                   aria-label={`${t.name} theme`}
                   onClick={() => updateSettings({ theme: t.id, accent: '' })}
-                  className={`card group relative overflow-hidden rounded-[18px] text-left transition ${s.theme === t.id ? 'ring-2 ring-accent' : 'ring-1 ring-fg/10 hover:ring-fg/30'}`}
+                  className={`card card-pick group relative overflow-hidden rounded-[18px] text-left transition ${s.theme === t.id ? 'ring-2 ring-accent' : 'ring-1 ring-fg/10 hover:ring-fg/30'}`}
                 >
                   <div
                     className="relative h-[72px]"

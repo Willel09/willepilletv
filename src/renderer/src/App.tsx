@@ -143,6 +143,7 @@ export default function App() {
     boot().catch((e: Error) => toast(`Lumen couldn't start properly: ${e.message}`))
     const offProgress = api.onProgress((progress) => useApp.setState({ progress }))
     const offNav = initSpatialNav()
+    let leaveAsked = 0
     const onKey = (e: KeyboardEvent) => {
       const s = useApp.getState()
       // the full-screen player owns the keyboard; a mini player leaves the app navigable
@@ -157,7 +158,11 @@ export default function App() {
         else if (s.detail) closeDetail()
         else if (isTyping()) (document.activeElement as HTMLElement).blur()
         else if (s.tab !== 'home') setTab('home')
-        else if (api.device === 'tv') api.win.close() // Back on Home exits the TV app
+        // Back on Home leaves the TV app, asked for twice so one press too many doesn't close it
+        else if (api.device === 'tv') {
+          if (s.pickProfile || Date.now() - leaveAsked < 3000) api.win.close()
+          else (leaveAsked = Date.now()), toast('Press Back again to leave Lumen')
+        }
       }
     }
     // Paste a stream URL anywhere to play it straight away

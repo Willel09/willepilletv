@@ -66,7 +66,7 @@ function ChannelList({ channels, selected, onSelect }: { channels: Channel[]; se
               onClick={() => playChannel(c, channels)}
               onFocus={() => onSelect(c)}
               onMouseEnter={() => hover(c)}
-              className={`card absolute inset-x-0 flex h-[76px] items-center gap-4 rounded-[20px] px-4 text-left transition-colors duration-200 ${active ? 'bg-fg/12 shadow-[inset_0_1px_0_rgb(255_255_255/0.15)]' : 'hover:bg-fg/6'}`}
+              className={`card card-row absolute inset-x-0 flex h-[76px] items-center gap-4 rounded-[20px] px-4 text-left transition-colors duration-200 ${active ? 'bg-fg/12 shadow-[inset_0_1px_0_rgb(255_255_255/0.15)]' : 'hover:bg-fg/6'}`}
               style={{ transform: `translateY(${row.start}px)` }}
             >
               <span className="w-9 shrink-0 text-right text-[13px] font-semibold tabular-nums text-fg/35">{c.num ?? row.index + 1}</span>

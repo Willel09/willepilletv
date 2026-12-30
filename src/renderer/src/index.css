@@ -192,8 +192,8 @@ input[type='range'] {
 }
 
 /* ---------- Screensaver ---------- */
-/* only opacity and transform move: they run on the graphics chip without repainting anything, which is why they are also
-   allowed on TVs (see the override after the TV rules) */
+/* only opacity and transform move: they run on the graphics chip without repainting anything. [data-device] and
+   !important put these above the TV rules that switch all other motion off */
 @keyframes ss-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -202,17 +202,29 @@ input[type='range'] {
   from { opacity: 1; }
   to { opacity: 0; }
 }
-@keyframes ss-drift {
-  from { transform: scale(1.04) translate3d(0, 0, 0); }
-  to { transform: scale(1.16) translate3d(var(--ss-dx, -2%), var(--ss-dy, -1.5%), 0); }
+@keyframes ss-art {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.12) translate3d(var(--ss-dx, -1.6%), var(--ss-dy, -1.2%), 0); }
+}
+@keyframes ss-ambient {
+  from { transform: scale(1.25) translate3d(3%, -2%, 0); }
+  to { transform: scale(1.1) translate3d(-3%, 2%, 0); }
 }
 @keyframes ss-rise {
   from { opacity: 0; transform: translate3d(0, 28px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
-@keyframes ss-poster {
-  from { opacity: 0; transform: translate3d(0, 40px, 0) scale(0.94); }
-  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+@keyframes ss-title {
+  from { opacity: 0; transform: translate3d(0, 100%, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes ss-progress {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes ss-wall {
+  from { opacity: 0; transform: scale(1.12); }
+  to { opacity: 1; transform: scale(1); }
 }
 @keyframes ss-up {
   from { transform: translate3d(0, 0, 0); }
@@ -222,16 +234,30 @@ input[type='range'] {
   from { transform: translate3d(0, -50%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
-.ss-slide { animation: ss-in 1.8s ease-out both; }
-.ss-leaving { animation: ss-out 1.8s ease-in-out both; }
-.ss-bg { animation: ss-drift 16s ease-in-out both; }
-.ss-rise { animation: ss-rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--ss-delay, 0s); }
-.ss-poster { animation: ss-poster 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.ss-up { animation: ss-up var(--ss-time, 120s) linear infinite; }
-.ss-down { animation: ss-down var(--ss-time, 120s) linear infinite; }
-.ss-fade { transition: opacity 2s ease-in-out; }
+[data-device] [data-ss] .ss-slide { animation: ss-in 1.8s ease-in-out both !important; }
+/* the old picture stays put under the new one (no dip to black); only its words go, before the new ones arrive */
+[data-device] [data-ss] .ss-leaving .ss-words { animation: ss-out 0.6s ease-in both !important; }
+[data-device] [data-ss] .ss-art { animation: ss-art 19s linear both !important; }
+[data-device] [data-ss] .ss-ambient { animation: ss-ambient 24s ease-in-out infinite alternate !important; }
+[data-device] [data-ss] .ss-rise { animation: ss-rise 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both !important; }
+[data-device] [data-ss] .ss-title { animation: ss-title 1.2s cubic-bezier(0.16, 1, 0.3, 1) both !important; }
+[data-device] [data-ss] .ss-progress { animation: ss-progress 15s linear both !important; }
+[data-device] [data-ss] .ss-wall { animation: ss-wall 3s cubic-bezier(0.2, 0.7, 0.2, 1) both !important; }
+[data-device] [data-ss] .ss-up { animation: ss-up 120s linear infinite !important; }
+[data-device] [data-ss] .ss-down { animation: ss-down 120s linear infinite !important; }
+[data-device] [data-ss] .ss-spot { animation: ss-in 2s ease-in-out both !important; }
+[data-device] [data-ss] .ss-glide { transition: transform 40s linear !important; }
+[data-device] [data-ss] .ss-fade { transition: opacity 2s ease-in-out !important; }
+/* (painted once: shades that keep the words readable over any picture) */
+.ss-scrim-l { background: linear-gradient(90deg, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.55) 36%, rgb(0 0 0 / 0) 68%); }
+.ss-scrim-r { background: linear-gradient(270deg, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.55) 36%, rgb(0 0 0 / 0) 68%); }
+.ss-scrim-b { background: linear-gradient(0deg, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0) 45%); }
+.ss-scrim-t { background: linear-gradient(180deg, rgb(0 0 0 / 0.72) 0%, rgb(0 0 0 / 0) 45%); }
+.ss-vignette { background: radial-gradient(75% 75% at 50% 50%, rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.55) 65%, rgb(0 0 0 / 0.9)); }
+.ss-halo { top: -30%; right: -20%; bottom: -30%; left: -20%; background: radial-gradient(closest-side, rgb(0 0 0 / 0.93), rgb(0 0 0 / 0.75) 55%, rgb(0 0 0 / 0)); }
 @media (prefers-reduced-motion: reduce) {
-  .ss-bg, .ss-up, .ss-down { animation: none; }
+  [data-device] [data-ss] .ss-art, [data-device] [data-ss] .ss-ambient, [data-device] [data-ss] .ss-wall,
+  [data-device] [data-ss] .ss-up, [data-device] [data-ss] .ss-down { animation: none !important; }
 }
 
 /* ---------- Random ---------- */
@@ -252,7 +278,7 @@ input[type='range'] {
 .rnd-pop { animation: rnd-pop 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) forwards; }
 .rnd-rise { animation: rnd-rise 0.6s ease-out both; }
 @media (prefers-reduced-motion: reduce) {
-  .rnd-burst, .rnd-pop, .rnd-rise, .ss-slide, .ss-bg { animation: none; }
+  .rnd-burst, .rnd-pop, .rnd-rise { animation: none; }
 }
 
 /* ---------- Samsung TV ---------- */
@@ -292,15 +318,6 @@ input[type='range'] {
 [data-device='tv'] *:not(.animate-spin) {
   animation: none !important;
 }
-/* the screensaver is the one place that moves on a TV: opacity and transform only (nothing repainted), so the graphics chip copes */
-[data-device='tv'] [data-ss] .ss-slide { animation: ss-in 1.8s ease-out both !important; }
-[data-device='tv'] [data-ss] .ss-leaving { animation: ss-out 1.8s ease-in-out both !important; }
-[data-device='tv'] [data-ss] .ss-bg { animation: ss-drift 16s ease-in-out both !important; }
-[data-device='tv'] [data-ss] .ss-rise { animation: ss-rise 1s cubic-bezier(0.2, 0.7, 0.2, 1) both !important; animation-delay: var(--ss-delay, 0s) !important; }
-[data-device='tv'] [data-ss] .ss-poster { animation: ss-poster 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both !important; }
-[data-device='tv'] [data-ss] .ss-up { animation: ss-up var(--ss-time, 120s) linear infinite !important; }
-[data-device='tv'] [data-ss] .ss-down { animation: ss-down var(--ss-time, 120s) linear infinite !important; }
-[data-device='tv'] [data-ss] .ss-fade { transition: opacity 2s ease-in-out !important; }
 /* without blur, the guide's sticky time row and channel column must be opaque or programmes show through */
 [data-device='tv'] .sticky {
   background-color: rgb(var(--base-rgb)) !important;
@@ -325,16 +342,31 @@ input[type='range'] {
     0 0 0 3px rgb(var(--base-rgb)),
     0 0 0 6px rgb(255 255 255 / 0.95);
 }
-/* cards: the ring goes around the poster itself, not around poster + title */
+/* the old-TV build copies `:focus-visible` outlines onto plain `:focus`: a square box around everything chosen.
+   This outranks those copies */
+html[data-device='tv'] :focus {
+  outline: none;
+}
+/* posters: no box around them, the chosen one grows and its title turns white. One card, no animation, so it stays
+   cheap on the TV */
 [data-device='tv'] .card:focus,
 [data-device='tv'] .card:focus-visible {
   box-shadow: none;
 }
-[data-device='tv'] .card:focus > div:first-child,
-[data-device='tv'] .card:focus-visible > div:first-child {
-  box-shadow:
-    0 0 0 3px rgb(var(--base-rgb)),
-    0 0 0 6px rgb(255 255 255 / 0.95);
+[data-device='tv'] .card:focus > .card-art {
+  transform: scale(1.08);
+}
+[data-device='tv'] .card:focus > .card-art ~ div {
+  color: rgb(var(--fg-rgb));
+  font-weight: 700;
+  margin-top: 18px;
+}
+/* channel rows, guide cells, episodes: lit up, not framed */
+[data-device='tv'] .card-row:focus {
+  box-shadow: inset 0 0 0 100px rgb(var(--fg-rgb) / 0.2);
+}
+[data-device='tv'] .card-pick:focus {
+  transform: scale(1.08);
 }
 /* Samsung's player draws on a plane behind the page: while it plays, nothing over the picture may be opaque */
 html.avplay,

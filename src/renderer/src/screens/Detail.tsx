@@ -84,7 +84,7 @@ function EpisodeCard({ show, ep, episodes, art }: { show: Show; ep: Episode; epi
       whileFocus={{ scale: 1.035 }}
       transition={spring}
       onClick={() => playEpisode(show, ep, episodes)}
-      className="card group glass-thin flex size-full flex-col overflow-hidden rounded-[22px] text-left"
+      className="card card-row group glass-thin flex size-full flex-col overflow-hidden rounded-[22px] text-left"
     >
       <div className="relative aspect-video overflow-hidden">
         <Img src={ep.still || art} name={ep.title} size={780} className="size-full" />

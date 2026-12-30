@@ -62,7 +62,7 @@ export function Guide({ channels }: { channels: Channel[] }) {
             <div key={c.id} className="absolute inset-x-0 flex border-b border-fg/6" style={{ top: HEAD + row.start, height: ROW_H }}>
               <button
                 onClick={() => playChannel(c, channels)}
-                className="card sticky left-0 z-10 flex shrink-0 items-center gap-3 bg-[rgb(var(--base-rgb)/0.9)] px-4 text-left backdrop-blur-xl hover:bg-[rgb(var(--base-rgb)/0.75)]"
+                className="card card-row sticky left-0 z-10 flex shrink-0 items-center gap-3 bg-[rgb(var(--base-rgb)/0.9)] px-4 text-left backdrop-blur-xl hover:bg-[rgb(var(--base-rgb)/0.75)]"
                 style={{ width: LEFT }}
               >
                 <div className="h-9 w-14 shrink-0 overflow-hidden rounded-[10px] bg-fg/6">
@@ -83,7 +83,7 @@ export function Guide({ channels }: { channels: Channel[] }) {
                         <button
                           onClick={() => playChannel(c, channels)}
                           title={`${clock(p.start)}–${clock(p.stop)}  ${p.title}${p.desc ? `\n\n${p.desc}` : ''}`}
-                          className={`card size-full overflow-hidden rounded-[14px] px-3 py-2 text-left transition-colors ${live ? 'bg-accent/25 shadow-[inset_0_0_0_1px_rgb(var(--accent-rgb)/0.6)] hover:bg-accent/35' : past ? 'bg-fg/4 text-fg/40 hover:bg-fg/8' : 'glass-thin hover:bg-fg/12'}`}
+                          className={`card card-row size-full overflow-hidden rounded-[14px] px-3 py-2 text-left transition-colors ${live ? 'bg-accent/25 shadow-[inset_0_0_0_1px_rgb(var(--accent-rgb)/0.6)] hover:bg-accent/35' : past ? 'bg-fg/4 text-fg/40 hover:bg-fg/8' : 'glass-thin hover:bg-fg/12'}`}
                         >
                           <div className="truncate pr-5 text-[13px] font-semibold">{p.title}</div>
                           <div className="truncate text-[11.5px] tabular-nums text-fg/50">

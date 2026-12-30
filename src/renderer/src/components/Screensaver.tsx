@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Star } from 'lucide-react'
 import type { Movie, Show } from '../../../shared/types'
 import { artUrl, cleanName } from '../lib/format'
@@ -7,8 +7,8 @@ import { api, index, useApp } from '../store'
 type Title = Movie | Show
 type Style = 'cinematic' | 'wall' | 'clock'
 
-const SLIDE_MS = 14_000
-const TV = api.device === 'tv'
+const SLIDE_MS = 15_000
+const FADE_MS = 1800
 // left running for hours it is dimmed, then turns into the dim clock: a screen showing pictures all night wears out an OLED
 const DIM_AFTER = 25 * 60_000
 const CLOCK_AFTER = 90 * 60_000
@@ -88,163 +88,314 @@ const fallbackTint = (id: string): [number, number, number] => {
   const a = (h % 360) * (Math.PI / 180)
   return [110 + 80 * Math.cos(a), 110 + 80 * Math.cos(a + 2.1), 110 + 80 * Math.cos(a + 4.2)]
 }
-function useTint(art: string, id: string) {
-  const [tint, setTint] = useState<[number, number, number]>(() => fallbackTint(id))
-  useEffect(() => {
-    let live = true
-    void tintOf(art).then((c) => live && c && setTint(c))
-    return () => void (live = false)
-  }, [art])
-  return tint
+
+type Tint = [number, number, number]
+const rgb = ([r, g, b]: Tint, k: number, a = 1) => `rgba(${Math.round(r * k)}, ${Math.round(g * k)}, ${Math.round(b * k)}, ${a})`
+
+/** An image that has arrived, or null (missing, broken or too slow): a slide never opens on an empty frame */
+function load(src: string | undefined): Promise<HTMLImageElement | null> {
+  if (!src) return Promise.resolve(null)
+  return new Promise((res) => {
+    const img = new Image()
+    img.referrerPolicy = 'no-referrer'
+    const giveUp = setTimeout(() => res(null), 8000)
+    img.onload = () => (clearTimeout(giveUp), res(img))
+    img.onerror = () => (clearTimeout(giveUp), res(null))
+    img.src = src
+  })
 }
 
-/** Keeps the next slide's artwork ready, so a slide never opens on an empty frame */
-const preload = (t: Title | undefined) => {
-  if (t?.poster) new Image().src = artUrl(t.poster, 780) ?? ''
-  if (t?.kind === 'series' && t.backdrop) new Image().src = artUrl(t.backdrop, 1280) ?? ''
+interface Art {
+  t: Title
+  poster: HTMLImageElement | null
+  /** a series' own wide picture */
+  wide: HTMLImageElement | null
+  tint: Tint
 }
 
-const CORNERS = ['bottom-10 right-14', 'bottom-10 left-14', 'top-10 right-14', 'top-10 left-14']
+async function loadArt(t: Title): Promise<Art | null> {
+  const src = artUrl(t.poster, 780)!
+  const [poster, wide] = await Promise.all([load(src), load(t.kind === 'series' ? artUrl(t.backdrop, 1280) : undefined)])
+  if (!poster && !wide) return null
+  const tint = await Promise.race([tintOf(src), new Promise<null>((res) => setTimeout(() => res(null), 1500))])
+  return { t, poster, wide, tint: tint ?? fallbackTint(t.id) }
+}
 
-function Slide({ t, n, leaving }: { t: Title; n: number; leaving?: boolean }) {
-  // each slide drifts its own way and sits somewhere else on the screen, which also spares OLED panels
-  const look = useMemo(() => {
-    const r = () => Math.random()
-    return { dx: `${(r() * 4 - 2).toFixed(1)}%`, dy: `${(r() * 3 - 1.5).toFixed(1)}%`, right: n % 2 === 1 }
-  }, [n])
-  const art = artUrl(t.poster, 780)!
-  const wide = t.kind === 'series' && t.backdrop ? artUrl(t.backdrop, 1280) : undefined
-  const [r, g, b] = useTint(art, t.id)
-  const c = (k: number) => `rgb(${Math.round(r * k)} ${Math.round(g * k)} ${Math.round(b * k)})`
+/*
+ * The two pictures below are drawn ONCE into a canvas and then only moved by the graphics chip. That gives a soft
+ * background and a feathered edge without a blur, filter or mask, which a 2021 TV can't afford. (Drawing needs no
+ * permission from the image server, only reading does.)
+ */
+
+/** The artwork out of focus: shrunk step by step to a few pixels and grown back the same way */
+function Soft({ img, className }: { img: HTMLImageElement; className: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const out = ref.current
+    if (!out) return
+    let src: HTMLImageElement | HTMLCanvasElement = img
+    // the middle of the picture, in the screen's shape
+    let sw = img.naturalWidth, sh = (sw * 9) / 16
+    if (sh > img.naturalHeight) (sh = img.naturalHeight), (sw = (sh * 16) / 9)
+    let sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2
+    for (const w of [128, 64, 32, 16, 32, 64, 128, 256]) {
+      const c = w === 256 ? out : document.createElement('canvas')
+      c.width = w
+      c.height = (w * 9) / 16
+      c.getContext('2d')?.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height)
+      src = c
+      sx = sy = 0
+      sw = c.width
+      sh = c.height
+    }
+  }, [img])
+  return <canvas ref={ref} className={className} />
+}
+
+/** The poster as tall as the screen, melting into the background on its inner side */
+function KeyArt({ img, left }: { img: HTMLImageElement; left: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const c = ref.current
+    const g = c?.getContext('2d')
+    if (!c || !g) return
+    c.height = Math.min(img.naturalHeight, 1170)
+    c.width = Math.round((c.height * img.naturalWidth) / img.naturalHeight)
+    g.drawImage(img, 0, 0, c.width, c.height)
+    g.globalCompositeOperation = 'destination-in'
+    const fade = g.createLinearGradient(left ? c.width : 0, 0, left ? 0 : c.width, 0)
+    fade.addColorStop(0, 'rgba(0,0,0,0)')
+    fade.addColorStop(0.2, 'rgba(0,0,0,0.35)')
+    fade.addColorStop(0.55, '#000')
+    g.fillStyle = fade
+    g.fillRect(0, 0, c.width, c.height)
+  }, [img, left])
+  return <canvas ref={ref} className={`ss-art absolute top-0 h-full ${left ? 'left-0' : 'right-0'}`} />
+}
+
+/*
+ * Sizes in hundredths of the screen's width (u) and height (v), measured: on TVs that ignore the viewport the page is
+ * zoomed, and CSS vw/vh would then come out too big.
+ */
+const u = (k: number) => `calc(var(--u) * ${k})`
+const v = (k: number) => `calc(var(--v) * ${k})`
+const delay = (s: number) => ({ animationDelay: `${s}s` })
+/** long titles are set smaller so they stay on two or three lines */
+const titleSize = (name: string) => u(name.length > 34 ? 3.4 : name.length > 18 ? 4.5 : 6.2)
+
+function Slide({ art, n, leaving, now, day }: { art: Art; n: number; leaving: boolean; now: string; day: string }) {
+  const { t, poster, wide, tint } = art
+  // every other slide is mirrored, and the text and clock trade top and bottom every second one: nothing sits in one place
+  const flip = n % 2 === 1
+  const high = n % 4 >= 2
+  const name = cleanName(t.name)
+  // a small picture blown up to the height of the screen looks bad: it is shown framed instead
+  const big = !!poster && poster.naturalHeight >= 700
+  const side = flip ? { right: '6%' } : { left: '6%' }
+  const drift = { ['--ss-dx' as string]: flip ? '1.6%' : '-1.6%', ['--ss-dy' as string]: high ? '1.2%' : '-1.2%' }
   return (
-    <div className={`${leaving ? 'ss-leaving' : 'ss-slide'} absolute inset-0 overflow-hidden`} style={{ background: `radial-gradient(130% 100% at ${look.right ? '80%' : '20%'} 25%, ${c(0.55)}, ${c(0.16)} 55%, #000)` }}>
-      {/* a series' own wide picture, else the poster big and blurred (TVs: the colour above is the background) */}
-      {(wide || (!TV && art)) && (
-        <img
-          src={wide ?? art}
-          alt=""
-          referrerPolicy="no-referrer"
-          className={`ss-bg absolute inset-0 size-full object-cover ${wide ? '' : 'scale-125 blur-3xl saturate-150'}`}
-          style={{ ['--ss-dx' as string]: look.dx, ['--ss-dy' as string]: look.dy }}
-        />
+    <div className={`${leaving ? 'ss-leaving' : 'ss-slide'} absolute inset-0 overflow-hidden`} style={{ background: rgb(tint, 0.14), ...drift }}>
+      {wide ? (
+        <img src={wide.src} alt="" referrerPolicy="no-referrer" className="ss-art absolute inset-0 size-full object-cover" />
+      ) : (
+        <>
+          <Soft img={poster!} className="ss-ambient absolute inset-0 size-full" />
+          <div className="absolute inset-0" style={{ background: `radial-gradient(90% 110% at ${flip ? '22%' : '78%'} 45%, ${rgb(tint, 0.75, 0.3)}, ${rgb(tint, 0.2, 0.72)} 55%, rgba(0,0,0,0.88))` }} />
+          {big ? (
+            <KeyArt img={poster!} left={flip} />
+          ) : (
+            <img src={poster!.src} alt="" referrerPolicy="no-referrer" className="ss-art absolute rounded-3xl ring-1 ring-white/15" style={{ height: '70%', top: '15%', [flip ? 'left' : 'right']: '9%' }} />
+          )}
+        </>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/65" />
-      <div className={`absolute inset-0 flex items-center gap-14 px-[8%] ${look.right ? 'flex-row-reverse' : ''}`}>
-        <img src={art} alt="" referrerPolicy="no-referrer" className="ss-poster aspect-[2/3] h-[62%] shrink-0 rounded-[28px] object-cover shadow-[0_50px_100px_-20px_rgb(0_0_0/0.9)] ring-1 ring-white/15" />
-        <div className="min-w-0 max-w-2xl text-white">
-          <div className="ss-rise flex items-center gap-3 text-[13px] font-semibold uppercase tracking-[0.18em] text-white/60" style={{ ['--ss-delay' as string]: '0.5s' }}>
-            <span>{t.kind === 'movie' ? 'Movie' : 'Series'}</span>
-            {t.group && <span className="max-w-[16rem] truncate rounded-full bg-white/10 px-3 py-1 text-[11px] tracking-[0.1em]">{cleanName(t.group)}</span>}
+      <div className={`absolute inset-0 ${flip ? 'ss-scrim-r' : 'ss-scrim-l'} ${wide ? '' : 'opacity-60'}`} />
+      <div className={`absolute inset-0 ${high ? 'ss-scrim-t' : 'ss-scrim-b'}`} />
+
+      <div className="ss-words absolute inset-0 text-white">
+        <div className={`absolute ${flip ? 'text-right' : ''}`} style={{ ...side, width: '46%', [high ? 'top' : 'bottom']: '10%' }}>
+          <div className="ss-rise font-semibold uppercase text-white/70" style={{ ...delay(0.7), fontSize: u(0.95), letterSpacing: '0.34em' }}>
+            <span className="mr-3 inline-block align-middle" style={{ width: u(2.6), height: 3, background: rgb(tint, 1.5) }} />
+            {t.kind === 'movie' ? 'Movie' : 'Series'}
+            {t.group ? ` · ${cleanName(t.group)}` : ''}
           </div>
-          <h2 className="ss-rise mt-3 text-[52px] font-[800] leading-[0.98] tracking-[-0.04em] [text-wrap:balance] 2xl:text-[72px]" style={{ ['--ss-delay' as string]: '0.7s' }}>
-            {cleanName(t.name)}
-          </h2>
-          <div className="ss-rise mt-5 flex items-center gap-4 text-[18px] font-medium text-white/75" style={{ ['--ss-delay' as string]: '0.9s' }}>
-            {t.year && <span>{t.year}</span>}
+          <div className="overflow-hidden" style={{ marginTop: v(1.6), paddingBottom: u(0.6) }}>
+            <h2 className="ss-title line-clamp-3 font-[800]" style={{ ...delay(0.85), fontSize: titleSize(name), lineHeight: 1.02, letterSpacing: '-0.035em' }}>
+              {name}
+            </h2>
+          </div>
+          <div className="ss-rise font-medium text-white/85" style={{ ...delay(1.15), marginTop: v(1.4), fontSize: u(1.45) }}>
             {!!t.rating && (
-              <span className="flex items-center gap-1.5">
-                <Star className="size-4.5 fill-amber-300 text-amber-300" /> {t.rating.toFixed(1)}
+              <span className="mr-5 inline-block rounded-full bg-white/10 px-4 py-1 ring-1 ring-white/20">
+                <Star className="mr-2 inline-block fill-amber-300 align-[-0.1em] text-amber-300" style={{ width: u(1.2), height: u(1.2) }} />
+                {t.rating.toFixed(1)}
               </span>
             )}
+            {t.year}
           </div>
           {t.plot && (
-            <p className="ss-rise mt-6 line-clamp-4 text-[19px] leading-relaxed text-white/70" style={{ ['--ss-delay' as string]: '1.1s' }}>
+            <p className="ss-rise line-clamp-3 text-white/70" style={{ ...delay(1.35), marginTop: v(2.4), fontSize: u(1.4), lineHeight: 1.55, maxWidth: u(40), marginLeft: flip ? 'auto' : 0 }}>
               {t.plot}
             </p>
           )}
+          {/* how long until the next one */}
+          <div className="ss-rise relative inline-block overflow-hidden rounded-full bg-white/15" style={{ ...delay(1.5), marginTop: v(3.2), width: u(12), height: 3 }}>
+            <div className="ss-progress absolute inset-0" style={{ background: rgb(tint, 1.5), animationDuration: `${SLIDE_MS}ms` }} />
+          </div>
+        </div>
+        <div className={`ss-rise absolute ${flip ? 'text-right' : ''}`} style={{ ...delay(1.2), ...side, [high ? 'bottom' : 'top']: '7%' }}>
+          <div className="font-extralight leading-none tabular-nums text-white/80" style={{ fontSize: u(3.6) }}>{now}</div>
+          <div className="mt-2 font-medium capitalize text-white/50" style={{ fontSize: u(1.05) }}>{day}</div>
         </div>
       </div>
     </div>
   )
 }
 
-/** One title at a time: crossfades, artwork-coloured background, text that rises in, the clock in another corner every time */
+/** One title at a time as a film poster come alive: full-height artwork slowly closing in, the title rising into place */
 function Cinematic({ titles }: { titles: Title[] }) {
-  const [i, setI] = useState(0)
-  const [prev, setPrev] = useState<number | null>(null)
-  const { t: now } = useClock()
+  const [slides, setSlides] = useState<(Art & { n: number })[]>([])
+  const [none, setNone] = useState(false)
+  const { t: now, d } = useClock()
   useEffect(() => {
-    preload(titles[(i + 1) % titles.length])
-    preload(titles[(i + 2) % titles.length])
-    const id = setTimeout(() => {
-      setPrev(i)
-      setI(i + 1)
-      setTimeout(() => setPrev(null), 2000)
-    }, SLIDE_MS)
-    return () => clearTimeout(id)
-  }, [i, titles])
+    let live = true
+    let timer: ReturnType<typeof setTimeout>, tidy: ReturnType<typeof setTimeout>
+    let at = 0
+    const next = async () => {
+      for (let k = 0; k < titles.length && live; k++) {
+        const art = await loadArt(titles[at++ % titles.length])
+        if (art) return art
+      }
+      return null
+    }
+    const show = (art: Art | null, n: number) => {
+      if (!live) return
+      if (!art) return setNone(n === 0)
+      setSlides((s) => [...s.slice(-1), { ...art, n }])
+      tidy = setTimeout(() => setSlides((s) => s.slice(-1)), FADE_MS + 200)
+      // fetched while this one is on screen
+      const coming = next()
+      timer = setTimeout(() => void coming.then((a) => show(a, n + 1)), SLIDE_MS)
+    }
+    void next().then((a) => show(a, 0))
+    return () => {
+      live = false
+      clearTimeout(timer)
+      clearTimeout(tidy)
+    }
+  }, [titles])
+  if (none) return <ClockOnly />
   return (
     <>
-      {prev !== null && <Slide key={`out:${prev}`} t={titles[prev % titles.length]} n={prev} leaving />}
-      <Slide key={`in:${i}`} t={titles[i % titles.length]} n={i} />
-      <div className={`absolute ${CORNERS[i % CORNERS.length]} text-[34px] font-light tabular-nums tracking-tight text-white/70`}>{now}</div>
-      <div className="absolute inset-x-0 bottom-0 flex justify-center gap-2 pb-5">
-        {titles.slice(0, 12).map((_, k) => (
-          <span key={k} className={`h-1 rounded-full bg-white ${k === i % Math.min(12, titles.length) ? 'w-6 opacity-70' : 'w-1.5 opacity-20'}`} />
-        ))}
-      </div>
+      {slides.map((s, k) => (
+        <Slide key={s.n} art={s} n={s.n} leaving={k < slides.length - 1} now={now} day={d} />
+      ))}
     </>
   )
 }
 
-/** Columns of posters drifting up and down, with the clock in the middle */
+/** Tilted columns of posters gliding past each other, with the clock and one title from the wall in front */
 function Wall({ titles }: { titles: Title[] }) {
   const { t: now, d } = useClock()
-  const cols = TV ? 5 : 6
+  const cols = 6
   const columns = useMemo(() => {
     const out: Title[][] = Array.from({ length: cols }, () => [])
     titles.forEach((t, k) => out[k % cols].push(t))
-    // the column repeated, so it can loop without a jump (and is long enough for the screen even with a small library)
-    const reps = titles.length < 30 ? 4 : 2
-    return out.map((c) => (c.length ? Array.from({ length: reps }, () => c).flat() : c))
-  }, [titles, cols])
-  // the clock moves between spots (nothing stays lit in one place for hours)
+    // each half of a column must be taller than the tilted screen, also with a small library; two halves make the loop seamless
+    return out.map((c, k) => {
+      const own = c.length ? c : titles.slice(k % titles.length)
+      const half = Array.from({ length: Math.ceil(8 / own.length) }, () => own).flat()
+      return [...half, ...half]
+    })
+  }, [titles])
+  // the clock and the title move on (nothing stays lit in one place for hours)
   const [spot, setSpot] = useState(0)
   useEffect(() => {
-    const id = setInterval(() => setSpot((s) => s + 1), 60_000)
+    const id = setInterval(() => setSpot((s) => s + 1), 20_000)
     return () => clearInterval(id)
   }, [])
-  const SPOTS = ['items-center justify-center', 'items-start justify-start pl-[8%] pt-[10%]', 'items-end justify-end pr-[8%] pb-[10%]', 'items-start justify-end pr-[8%] pt-[10%]', 'items-end justify-start pl-[8%] pb-[10%]']
+  const SPOTS = [
+    { left: '6%', bottom: '9%' },
+    { right: '6%', top: '9%' },
+    { right: '6%', bottom: '9%' },
+    { left: '6%', top: '9%' }
+  ]
+  const at = SPOTS[spot % SPOTS.length]
+  const right = 'right' in at
+  const feature = titles[spot % titles.length]
   return (
     <>
-      {/* (an inline transform: Tailwind's rotate and scale utilities use properties a 2021 TV can't parse) */}
-      <div className="absolute inset-0 flex gap-4 px-4" style={TV ? undefined : { transform: 'rotate(-6deg) scale(1.35)' }}>
-        {columns.map((col, k) => (
-          <div key={k} className="min-w-0 flex-1 overflow-hidden">
-            <div className={`${k % 2 ? 'ss-down' : 'ss-up'} flex flex-col gap-4`} style={{ ['--ss-time' as string]: `${110 + k * 17}s` }}>
-              {col.map((t, j) => (
-                <img key={`${t.id}:${j}`} src={artUrl(t.poster, 342)} alt="" referrerPolicy="no-referrer" className="aspect-[2/3] w-full rounded-2xl bg-white/5 object-cover" />
-              ))}
+      <div className="ss-wall absolute inset-0">
+        {/* (an inline transform: Tailwind's rotate and scale utilities use properties a 2021 TV can't parse. No clipping
+            inside it, which is what would make a tilt expensive) */}
+        <div className="absolute inset-0 flex px-2" style={{ transform: 'rotate(-7deg) scale(1.3)' }}>
+          {columns.map((col, k) => (
+            <div key={k} className="min-w-0 flex-1 px-2">
+              <div className={k % 2 ? 'ss-down' : 'ss-up'} style={{ animationDuration: `${(col.length / 2) * (k % 3 === 1 ? 17 : k % 3 === 2 ? 14 : 12)}s` }}>
+                {col.map((t, j) => (
+                  // the space below belongs to each poster, so both halves are equally tall and the loop has no jump
+                  <div key={`${t.id}:${j}`} className="pb-4">
+                    <div className="relative overflow-hidden rounded-2xl bg-white/5" style={{ paddingBottom: '150%' }}>
+                      <img src={artUrl(t.poster, 342)} alt="" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-      <div className="absolute inset-0 bg-black/55" />
-      <div className={`absolute inset-0 flex ${SPOTS[spot % SPOTS.length]}`}>
-        <div className="rounded-[40px] bg-black/60 px-14 py-8 text-center text-white shadow-[0_40px_120px_-20px_rgb(0_0_0/0.9)] ring-1 ring-white/10">
-          <div className="text-[96px] font-extralight leading-none tabular-nums tracking-tight 2xl:text-[132px]">{now}</div>
-          <div className="mt-3 text-[20px] font-medium capitalize text-white/60">{d}</div>
+      <div className="ss-vignette absolute inset-0" />
+      <div key={spot} className={`ss-spot absolute text-white ${right ? 'text-right' : ''}`} style={{ ...at, width: '44%' }}>
+        <div className="ss-halo absolute" />
+        <div className="relative">
+          <div className="font-extralight leading-none tabular-nums" style={{ fontSize: u(9), letterSpacing: '-0.03em' }}>{now}</div>
+          <div className="mt-2 font-medium capitalize text-white/70" style={{ fontSize: u(1.5) }}>{d}</div>
+          <div className="font-semibold uppercase text-white/50" style={{ marginTop: v(3), fontSize: u(0.85), letterSpacing: '0.34em' }}>From your library</div>
+          <div className="mt-2 truncate font-bold" style={{ fontSize: u(2.1) }}>{cleanName(feature.name)}</div>
+          <div className="mt-1 text-white/60" style={{ fontSize: u(1.2) }}>
+            {[feature.year, feature.rating ? `★ ${feature.rating.toFixed(1)}` : ''].filter(Boolean).join('  ·  ')}
+          </div>
         </div>
       </div>
     </>
   )
 }
 
-/** Only a dim clock, in a different place every minute: for the night, and what it turns into after hours */
-function ClockOnly() {
+/** Only a dim clock that glides slowly around: for the night, and what it turns into after hours */
+function ClockOnly({ titles }: { titles?: Title[] }) {
   const { t: now, d } = useClock()
-  const [at, setAt] = useState({ x: 50, y: 50 })
+  const [step, setStep] = useState({ x: 0, y: 0, n: 0 })
+  const [glow, setGlow] = useState<{ img: HTMLImageElement; n: number } | null>(null)
   useEffect(() => {
-    const move = () => setAt({ x: 22 + Math.random() * 56, y: 25 + Math.random() * 50 })
-    move()
-    const id = setInterval(move, 60_000)
-    return () => clearInterval(id)
+    const move = () => setStep((s) => ({ x: Math.random() * 44 - 22, y: Math.random() * 44 - 22, n: s.n + 1 }))
+    const first = setTimeout(move, 100)
+    const id = setInterval(move, 40_000)
+    return () => (clearTimeout(first), clearInterval(id))
   }, [])
+  // a faint breath of colour from one of the library's posters behind the digits, a new one every other minute
+  const k = Math.floor(step.n / 3)
+  useEffect(() => {
+    if (!titles?.length) return setGlow(null)
+    let live = true
+    void load(artUrl(titles[k % titles.length].poster, 342)).then((img) => live && img && setGlow({ img, n: k }))
+    return () => void (live = false)
+  }, [titles, k])
   return (
-    <div className="ss-fade absolute -translate-x-1/2 -translate-y-1/2 text-center text-white/40" style={{ left: `${at.x}%`, top: `${at.y}%` }}>
-      <div className="text-[110px] font-thin leading-none tabular-nums tracking-tight 2xl:text-[170px]">{now}</div>
-      <div className="mt-3 text-[20px] font-light capitalize tracking-wide text-white/30">{d}</div>
-    </div>
+    <>
+      {glow && (
+        <div key={glow.n} className="ss-spot absolute inset-0">
+          <div className="absolute inset-0 opacity-25">
+            <Soft img={glow.img} className="ss-ambient absolute inset-0 size-full" />
+          </div>
+          <div className="ss-vignette absolute inset-0" />
+        </div>
+      )}
+      <div className="ss-glide absolute inset-0 flex flex-col items-center justify-center text-white/40" style={{ transform: `translate3d(${step.x}%, ${step.y}%, 0)` }}>
+        <div className="font-thin leading-none tabular-nums" style={{ fontSize: u(10), letterSpacing: '-0.02em' }}>{now}</div>
+        <div className="bg-white/20" style={{ width: u(4), height: 1, margin: `${v(2.4)} 0` }} />
+        <div className="font-light capitalize text-white/30" style={{ fontSize: u(1.5), letterSpacing: '0.08em' }}>{d}</div>
+      </div>
+    </>
   )
 }
 
@@ -253,6 +404,17 @@ export function Screensaver({ onWake }: { onWake: () => void }) {
   const style = useApp((s) => s.settings.screensaverStyle) as Style | undefined
   const [titles] = useState(() => pick(48))
   const [age, setAge] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = root.current!
+    const size = () => {
+      el.style.setProperty('--u', `${el.clientWidth / 100}px`)
+      el.style.setProperty('--v', `${el.clientHeight / 100}px`)
+    }
+    size()
+    window.addEventListener('resize', size)
+    return () => window.removeEventListener('resize', size)
+  }, [])
 
   useEffect(() => {
     const born = Date.now()
@@ -280,10 +442,11 @@ export function Screensaver({ onWake }: { onWake: () => void }) {
 
   const mode: Style = age >= CLOCK_AFTER || !titles.length ? 'clock' : (style ?? 'cinematic')
   return (
-    <div data-ss className="fixed inset-0 z-[200] cursor-none overflow-hidden bg-black" role="presentation">
+    <div ref={root} data-ss className="fixed inset-0 z-[200] cursor-none overflow-hidden bg-black" role="presentation">
       {mode === 'cinematic' && <Cinematic titles={titles} />}
       {mode === 'wall' && <Wall titles={titles} />}
-      {mode === 'clock' && <ClockOnly />}
+      {/* after hours: black and digits only */}
+      {mode === 'clock' && <ClockOnly titles={age >= CLOCK_AFTER ? undefined : titles} />}
       {/* a screen left on for hours gets dimmer */}
       <div className="ss-fade pointer-events-none absolute inset-0 bg-black" style={{ opacity: mode !== 'clock' && age >= DIM_AFTER ? 0.45 : 0 }} />
     </div>
